@@ -32,6 +32,8 @@ import {
 import { openContextMenu } from "./ContextMenu";
 import { pageMenu, taskMenu } from "./menus";
 import { describeView, type View } from "./view";
+import { useSyncState } from "./hooks";
+import { sync } from "./store";
 
 function tasksForView(view: View, tasks: Task[]): Task[] {
   switch (view.kind) {
@@ -91,6 +93,7 @@ export function TaskListView({
       <header className="list-header">
         <button className="icon-btn menu-btn" aria-label="Open menu" onClick={onOpenSidebar}>☰</button>
         <h1>{title}</h1>
+        <SyncWarning />
         {list && (
           <div className="list-actions">
             <div className="segmented" role="group" aria-label="View">
@@ -413,5 +416,16 @@ function CompletedView({ tasks, selectedId, onSelect }: { tasks: Task[]; selecte
         </div>
       )}
     </>
+  );
+}
+
+/** On phones the sidebar (with its sync status) is hidden, so show trouble in the header too. */
+function SyncWarning() {
+  const state = useSyncState();
+  if (state !== "error" && state !== "offline") return null;
+  return (
+    <button className="sync-warning" onClick={() => void sync()} title="Tap to retry">
+      {state === "offline" ? "Offline" : "Not syncing"} · retry
+    </button>
   );
 }
