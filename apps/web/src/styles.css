@@ -319,5 +319,8 @@ a.page-row { color: var(--text); text-decoration: none; }
 .repeat-history { margin-top: 16px; }
 .repeat-history ul { list-style: none; margin: 4px 0 0; padding: 0 0 0 20px; }
 .repeat-history li { padding: 3px 0; font-size: 13px; }
+.ticktick-sync { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--border); }
+.ticktick-sync code { font-size: 12px; background: var(--bg-hover); padding: 1px 4px; border-radius: 4px; word-break: break-all; }
+.row-actions { display: flex; gap: 12px; align-items: center; }
 .banner { margin: 0 20px 8px; padding: 8px 12px; border-radius: 8px; background: var(--bg-hover); color: var(--muted); font-size: 13px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .completed-bar { display: flex; align-items: center; gap: 12px; padding: 4px 16px 8px; }
