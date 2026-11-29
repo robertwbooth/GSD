@@ -249,14 +249,21 @@ export function pendingChanges(): number {
 
 /** Periodic sync and sync on focus/online. */
 export function startBackgroundSync(): () => void {
-  const t = setInterval(() => void sync(), 30_000);
+  // Phones freeze timers while the app is in the background and often skip "focus" when it comes back,
+  // so also sync whenever the page becomes visible again.
+  const t = setInterval(() => { if (document.visibilityState !== "hidden") void sync(); }, 30_000);
   const onFocus = () => void sync();
+  const onVisible = () => { if (document.visibilityState === "visible") void sync(); };
   window.addEventListener("focus", onFocus);
   window.addEventListener("online", onFocus);
+  window.addEventListener("pageshow", onFocus);
+  document.addEventListener("visibilitychange", onVisible);
   void sync();
   return () => {
     clearInterval(t);
     window.removeEventListener("focus", onFocus);
     window.removeEventListener("online", onFocus);
+    window.removeEventListener("pageshow", onFocus);
+    document.removeEventListener("visibilitychange", onVisible);
   };
 }

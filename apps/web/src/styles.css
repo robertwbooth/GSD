@@ -324,3 +324,4 @@ a.page-row { color: var(--text); text-decoration: none; }
 .row-actions { display: flex; gap: 12px; align-items: center; }
 .banner { margin: 0 20px 8px; padding: 8px 12px; border-radius: 8px; background: var(--bg-hover); color: var(--muted); font-size: 13px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .completed-bar { display: flex; align-items: center; gap: 12px; padding: 4px 16px 8px; }
+.sync-warning { margin-left: auto; border: 0; border-radius: 999px; padding: 3px 10px; font-size: 12px; background: #fde8e8; color: #b42318; cursor: pointer; white-space: nowrap; }
