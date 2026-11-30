@@ -141,7 +141,7 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: {
-      "content-type": "application/json",
+      ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
       ...(meta.token ? { authorization: `Bearer ${meta.token}` } : {}),
       ...(init.headers ?? {}),
     },
@@ -153,7 +153,11 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     emit();
     throw new Error("Signed out");
   }
-  if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error ?? `HTTP ${res.status}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+    // Our routes send { error: "<what went wrong>" }; Fastify's own errors put that in `message`.
+    throw new Error(body.message ?? body.error ?? `HTTP ${res.status}`);
+  }
   return (await res.json()) as T;
 }
 

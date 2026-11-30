@@ -45,6 +45,8 @@ export interface SyncResult {
   updated: number;
   completedHere: number;
   completedThere: number;
+  /** Tasks from the backup import matched to TickTick in this run. */
+  linked?: number;
   skippedProjects: string[];
 }
 
@@ -192,12 +194,12 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
     }
     result.lists = listFor.size;
 
-    const open = new Map<string, TickTickApiTask>(); // GSD id -> TickTick task
+    const live: TickTickApiTask[] = []; // open tasks in TickTick
     const fetched = new Set<string>(); // GSD list ids whose TickTick project was read completely
     const read = async (projectId: string, listId: string, label: string) => {
       try {
         const data = await api<{ tasks?: TickTickApiTask[] }>(`/project/${encodeURIComponent(projectId)}/data`);
-        for (const t of data?.tasks ?? []) if ((t.status ?? 0) === 0) open.set(taskIdFor(t.id), t);
+        for (const t of data?.tasks ?? []) if ((t.status ?? 0) === 0) live.push(t);
         fetched.add(listId);
       } catch (e) {
         if (e instanceof TickTickError && e.status === 401) throw e;
@@ -206,11 +208,84 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
     };
     for (const p of projects) await read(p.id, listFor.get(p.id)!, p.name);
     await read("inbox", INBOX_ID, "Inbox");
+    const listOf = (t: TickTickApiTask) => (isInboxProject(t.projectId) ? INBOX_ID : listFor.get(t.projectId));
 
     const tasks = new Map(db.all<Task>("task").map((t) => [t.id, t]));
     const tickTickId = (t: Task) => (t.sourceId?.startsWith("ticktick:") ? t.sourceId.slice(9) : null);
+    // The backup numbers tasks 1, 2, 3…; the API uses TickTick's real ids. Only real ids can be
+    // matched to the API directly.
+    const isBackupNumber = (id: string) => /^\d+$/.test(id);
+    const fieldWrites: { id: string; fields: Record<string, unknown> }[] = [];
 
-    // 2. Ticks in GSD since connecting complete the task in TickTick. A repeating task leaves a
+    // 2. Find the GSD task for each TickTick task. A task from the backup import is matched once by
+    //    list and title, and remembers TickTick's real id from then on.
+    const bySource = new Map<string, Task>();
+    for (const t of tasks.values()) {
+      const ttId = tickTickId(t);
+      if (ttId && !t.deleted && !isBackupNumber(ttId) && (!bySource.has(ttId) || t.status === "open")) bySource.set(ttId, t);
+    }
+    const candidates = new Map<string, Task[]>(); // list + title -> unlinked open tasks from the backup
+    for (const t of tasks.values()) {
+      const ttId = tickTickId(t);
+      if (!ttId || !isBackupNumber(ttId) || t.deleted || t.status !== "open") continue;
+      const key = `${t.listId}\0${t.title.trim()}`;
+      candidates.set(key, [...(candidates.get(key) ?? []), t]);
+    }
+    const takeCandidate = (t: TickTickApiTask) => {
+      const list = listOf(t);
+      const pool = list ? candidates.get(`${list}\0${(t.title ?? "").trim()}`) : undefined;
+      return pool?.shift();
+    };
+    // Tasks an earlier sync created before backup tasks could be matched, untouched since.
+    const recordClocks = db.raw.prepare<[string], { clocks: string }>("SELECT clocks FROM records WHERE type = 'task' AND id = ?");
+    const onlySyncTouched = (id: string) => {
+      const row = recordClocks.get(id);
+      return !!row && Object.values(JSON.parse(row.clocks) as Record<string, string>).every((c) => HybridClock.parse(c)[2] === "ticktick");
+    };
+
+    const gsdIdFor = new Map<string, string>(); // TickTick id -> GSD id
+    let linked = 0;
+    for (const t of live) {
+      const known = bySource.get(t.id);
+      if (known && !(known.id === taskIdFor(t.id) && onlySyncTouched(known.id))) {
+        gsdIdFor.set(t.id, known.id);
+        continue;
+      }
+      const match = takeCandidate(t);
+      if (match) {
+        fieldWrites.push({ id: match.id, fields: { sourceId: `ticktick:${t.id}` } });
+        if (known) fieldWrites.push({ id: known.id, fields: { deleted: true } }); // drop the duplicate
+        gsdIdFor.set(t.id, match.id);
+        linked++;
+      } else {
+        gsdIdFor.set(t.id, known?.id ?? taskIdFor(t.id));
+      }
+    }
+    const open = new Map<string, TickTickApiTask>(); // GSD id -> TickTick task
+    for (const t of live) open.set(gsdIdFor.get(t.id)!, t);
+    const liveById = new Map(live.map((t) => [t.id, t]));
+
+    // 3. Open GSD tasks from TickTick that are no longer open there were completed (or deleted) in
+    //    TickTick. Only lists read completely count, so a failed read never completes anything, and
+    //    backup tasks that never matched are left alone. Checked before anything is written.
+    const apiHasParents = live.some((t) => t.parentId !== undefined);
+    const relinked = new Set(fieldWrites.map((w) => w.id));
+    const gone: Task[] = [];
+    for (const t of tasks.values()) {
+      const ttId = tickTickId(t);
+      if (!ttId || isBackupNumber(ttId) || relinked.has(t.id)) continue;
+      if (t.deleted || t.status !== "open" || open.has(t.id) || liveById.has(ttId)) continue;
+      if (!fetched.has(t.listId)) continue;
+      if (t.parentId && !apiHasParents) continue; // can't tell subtasks apart, so leave them
+      gone.push(t);
+    }
+    const stillOpen = [...tasks.values()].filter((t) => tickTickId(t) && !t.deleted && t.status === "open").length;
+    if (gone.length > 50 && gone.length > stillOpen * 0.5) {
+      throw new TickTickError(`TickTick returned far fewer tasks than expected (${gone.length} would be marked done), so nothing was changed.`);
+    }
+    for (const w of fieldWrites) write("task", w.id, w.fields);
+
+    // 4. Ticks in GSD since connecting complete the task in TickTick. A repeating task leaves a
     //    completed copy with the same sourceId; a one-off task is completed itself.
     const pushed = new Set<string>(JSON.parse(db.meta.get(K.pushed) ?? "[]") as string[]);
     const justCompleted = new Set<string>();
@@ -218,21 +293,22 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
       const ttId = tickTickId(t);
       if (!ttId || t.deleted || t.status !== "completed" || pushed.has(t.id)) continue;
       if (!t.completedAt || t.completedAt < connectedAt) continue;
-      const live = open.get(taskIdFor(ttId));
-      if (!live) { pushed.add(t.id); continue; }
-      await api(`/project/${encodeURIComponent(live.projectId)}/task/${encodeURIComponent(live.id)}/complete`, { method: "POST" });
+      const tt = liveById.get(ttId);
+      if (!tt) { pushed.add(t.id); continue; }
+      await api(`/project/${encodeURIComponent(tt.projectId)}/task/${encodeURIComponent(tt.id)}/complete`, { method: "POST" });
       pushed.add(t.id);
-      justCompleted.add(taskIdFor(ttId));
+      justCompleted.add(gsdIdFor.get(tt.id)!);
       result.completedThere++;
     }
     db.meta.set(K.pushed, JSON.stringify([...pushed].slice(-5000)));
 
-    // 3. Pull new tasks and TickTick-side edits.
+    // 5. Pull new tasks and TickTick-side edits.
     for (const [id, t] of open) {
       if (justCompleted.has(id)) continue; // TickTick has just moved it on; read it next time
-      const listId = isInboxProject(t.projectId) ? INBOX_ID : listFor.get(t.projectId);
+      const listId = listOf(t);
       if (!listId) continue;
-      const next = apiTaskFields(t, { listId, displayZone: zone });
+      const next = apiTaskFields(t, { listId, displayZone: zone, taskId: id });
+      if (next.parentId) next.parentId = gsdIdFor.get(t.parentId!) ?? next.parentId;
       const seen = seenGet.get(id);
       const previous = seen ? (JSON.parse(seen.fields) as SyncedFields) : null;
       const current = tasks.get(id);
@@ -250,25 +326,12 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
       seenPut.run(id, t.projectId, JSON.stringify(next));
     }
 
-    // 4. Open GSD tasks from TickTick that are no longer open there were completed (or deleted) in
-    //    TickTick. Only lists read completely count, so a failed read never completes anything.
-    const apiHasParents = [...open.values()].some((t) => t.parentId !== undefined);
-    const gone: Task[] = [];
-    for (const t of tasks.values()) {
-      if (!tickTickId(t) || t.deleted || t.status !== "open" || open.has(t.id) || justCompleted.has(t.id)) continue;
-      if (!fetched.has(t.listId)) continue;
-      if (t.parentId && !apiHasParents) continue; // can't tell subtasks apart, so leave them
-      gone.push(t);
-    }
-    const stillOpen = [...tasks.values()].filter((t) => tickTickId(t) && !t.deleted && t.status === "open").length;
-    if (gone.length > 50 && gone.length > stillOpen * 0.5) {
-      throw new TickTickError(`TickTick returned far fewer tasks than expected (${gone.length} would be marked done), so nothing was changed.`);
-    }
     const now = new Date().toISOString();
     for (const t of gone) {
       write("task", t.id, { status: "completed", completedAt: now });
       result.completedHere++;
     }
+    result.linked = linked;
     for (const row of seenAll.all()) if (!open.has(row.task_id)) seenDel.run(row.task_id);
 
     return result;
