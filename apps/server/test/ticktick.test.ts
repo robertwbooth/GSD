@@ -222,4 +222,65 @@ describe("TickTick live sync", () => {
     expect(data.get("task:tt-1")).toMatchObject({ status: "completed" });
     expect(data.get("task:tt-2")).toMatchObject({ status: "open" });
   });
+
+  it("repairs what the first version did: reopens backup tasks it closed and drops its copies", async () => {
+    const tt = fakeTickTick();
+    tt.state.tasks.p1 = [
+      { id: "64aa01", projectId: "p1", title: "Write report", dueDate: "2025-01-01T08:00:00+0000", isAllDay: true, timeZone: "UTC", repeatFlag: "RRULE:FREQ=WEEKLY" },
+      { id: "64aa03", projectId: "p1", title: "Call Sam" },
+      { id: "64aa05", projectId: "p1", title: "Already done here" },
+    ];
+    app = await buildApp({ dbPath: ":memory:", password: "secret", fetchImpl: tt.fetchImpl });
+    const login = await app.inject({ method: "POST", url: "/api/login", payload: { password: "secret" } });
+    const headers = { authorization: `Bearer ${login.json().token}` };
+
+    const device = new HybridClock("browser", () => 1000);
+    const oldSync = new HybridClock("ticktick", () => 2000);
+    const imported = (n: string, title: string, extra: Partial<Task> = {}): Task =>
+      ({ ...createTask({ title, listId: "ttl-work" }), id: `tt-${n}`, sourceId: `ticktick:${n}`, ...extra });
+    const copy = (hex: string, title: string): Task => ({ ...createTask({ title, listId: "ttl-work" }), id: `tt-${hex}`, sourceId: `ticktick:${hex}` });
+    await app.inject({
+      method: "POST", url: "/api/sync", headers,
+      payload: {
+        changes: [
+          makeChange("list", "ttl-work", { id: "ttl-work", name: "Work", color: null, folderId: null, viewMode: "list", sortOrder: 0, deleted: false, sourceId: null }, device.tick()),
+          ...[
+            imported("1", "Write report", { dueDate: "2026-12-07T08:00:00.000Z", repeat: { rrule: "FREQ=WEEKLY" } }),
+            imported("3", "Call Sam"),
+            imported("5", "Already done here", { status: "completed", completedAt: "2026-11-28T10:00:00.000Z" }),
+          ].map((t) => makeChange("task", t.id, t, device.tick())),
+          // The first version: copies of every open TickTick task, then the backup tasks marked done.
+          ...[copy("64aa01", "Write report"), copy("64aa03", "Call Sam"), copy("64aa05", "Already done here")].map((t) => makeChange("task", t.id, t, oldSync.tick())),
+          makeChange("task", "tt-1", { status: "completed", completedAt: "2026-11-30T17:52:00.000Z" }, oldSync.tick()),
+          makeChange("task", "tt-3", { status: "completed", completedAt: "2026-11-30T17:52:00.000Z" }, oldSync.tick()),
+          // Rob then ticked the copy of "Call Sam" in GSD.
+          makeChange("task", "tt-64aa03", { status: "completed", completedAt: "2026-11-30T18:30:00.000Z" }, new HybridClock("browser", () => 3000).tick()),
+        ],
+      },
+    });
+    const pull = async () => new Map(((await app.inject({ method: "GET", url: "/api/sync?since=0", headers })).json().records as { type: string; id: string; data: Task }[]).map((r) => [`${r.type}:${r.id}`, r.data]));
+
+    await app.inject({ method: "POST", url: "/api/ticktick/token", headers, payload: { token: "tok", zone: "UTC" } });
+    let status = (await app.inject({ method: "GET", url: "/api/ticktick", headers })).json();
+    for (let i = 0; i < 50 && !status.lastResult && !status.lastError; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      status = (await app.inject({ method: "GET", url: "/api/ticktick", headers })).json();
+    }
+    expect(status.lastError).toBeNull();
+    expect(status.lastResult).toMatchObject({ reopened: 1, linked: 2, created: 2, completedHere: 0 }); // created: Garden and Inbox tasks;
+    const data = await pull();
+    // Reopened, matched, and its later GSD date kept rather than TickTick's overdue one.
+    expect(data.get("task:tt-1")).toMatchObject({ status: "open", completedAt: null, sourceId: "ticktick:64aa01", dueDate: "2026-12-07T08:00:00.000Z" });
+    expect(data.get("task:tt-64aa01")).toMatchObject({ deleted: true });
+    // Rob had ticked the copy, so the backup task stays closed and the copy stays as he left it.
+    expect(data.get("task:tt-3")).toMatchObject({ status: "completed" });
+    expect(data.get("task:tt-64aa03")).toMatchObject({ status: "completed", deleted: false });
+    // Done in GSD before connecting: matched, stays done, and its copy goes.
+    expect(data.get("task:tt-5")).toMatchObject({ status: "completed", sourceId: "ticktick:64aa05" });
+    expect(data.get("task:tt-64aa05")).toMatchObject({ deleted: true });
+    expect(tt.state.completed).toEqual([]);
+
+    // The repair runs once.
+    expect((await app.inject({ method: "POST", url: "/api/ticktick/sync", headers })).json()).not.toHaveProperty("reopened");
+  });
 });
