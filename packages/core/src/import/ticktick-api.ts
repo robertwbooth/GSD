@@ -54,9 +54,9 @@ export const isInboxProject = (projectId: string) => projectId === "inbox" || pr
 
 export function apiTaskFields(
   t: TickTickApiTask,
-  opts: { listId: string; displayZone: string },
+  opts: { listId: string; displayZone: string; /** The GSD task id, when it isn't tt-<id>. */ taskId?: string },
 ): SyncedFields {
-  const id = taskIdFor(t.id);
+  const id = opts.taskId ?? taskIdFor(t.id);
   const zone = normaliseZone(t.timeZone ?? "", opts.displayZone);
   const allDay = !!t.isAllDay;
   const due = parseInstant(t.dueDate ?? "");

@@ -6,7 +6,7 @@ interface Status {
   connected: boolean;
   lastSync: string | null;
   lastError: string | null;
-  lastResult: { lists: number; created: number; updated: number; completedHere: number; completedThere: number; skippedProjects: string[] } | null;
+  lastResult: { lists: number; created: number; updated: number; completedHere: number; completedThere: number; linked?: number; skippedProjects: string[] } | null;
   redirectUrl: string | null;
 }
 
@@ -102,7 +102,7 @@ export function TickTickSync() {
             Connected. {status.lastSync ? <>Last synced {new Date(status.lastSync).toLocaleString()}.</> : "First sync is running."}
             {r && (
               <span className="muted">
-                {" "}{r.created} new, {r.updated} updated, {r.completedHere} completed in TickTick, {r.completedThere} ticked off here and sent over.
+                {" "}{r.created} new, {r.updated} updated, {r.completedHere} completed in TickTick, {r.completedThere} ticked off here and sent over.{r.linked ? ` Matched ${r.linked} tasks from your backup.` : ""}
               </span>
             )}
           </p>

@@ -157,6 +157,69 @@ describe("TickTick live sync", () => {
     }
     expect(status).toMatchObject({ connected: true, lastError: null, lastResult: { created: 4 } });
     expect(tt.state.tokenRequests).toBe(0);
+
+    // "Sync now" and "Disconnect" post with a JSON content type and no body, as browsers send them.
+    const json = { ...headers, "content-type": "application/json" };
+    expect((await app.inject({ method: "POST", url: "/api/ticktick/sync", headers: json })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/api/ticktick/disconnect", headers: json })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/api/ticktick/token", headers: json, payload: "{nope" })).json()).toMatchObject({ message: "That request wasn't valid JSON." });
     expect(JSON.stringify(status)).not.toContain("tok\"");
+  });
+
+  it("matches tasks from the backup, whose ids are just numbers, by list and title", async () => {
+    const tt = fakeTickTick();
+    tt.state.tasks.p1 = [
+      { id: "64aa01", projectId: "p1", title: "Write report", priority: 5 },
+      { id: "64aa03", projectId: "p1", title: "Call Sam" },
+      { id: "64aa04", projectId: "p1", title: "Dial", parentId: "64aa03" },
+    ];
+    app = await buildApp({ dbPath: ":memory:", password: "secret", fetchImpl: tt.fetchImpl });
+    const login = await app.inject({ method: "POST", url: "/api/login", payload: { password: "secret" } });
+    const headers = { authorization: `Bearer ${login.json().token}` };
+
+    // The backup numbers its tasks; an earlier sync also made an untouched duplicate of "Call Sam".
+    const device = new HybridClock("browser", () => 1000);
+    const imported = (n: string, title: string, parentId: string | null = null): Task =>
+      ({ ...createTask({ title, listId: "ttl-work", parentId }), id: `tt-${n}`, sourceId: `ticktick:${n}` });
+    const dup: Task = { ...createTask({ title: "Call Sam", listId: "ttl-work" }), id: "tt-64aa03", sourceId: "ticktick:64aa03" };
+    await app.inject({
+      method: "POST", url: "/api/sync", headers,
+      payload: {
+        changes: [
+          makeChange("list", "ttl-work", { id: "ttl-work", name: "Work", color: null, folderId: null, viewMode: "list", sortOrder: 0, deleted: false, sourceId: null }, device.tick()),
+          ...[imported("1", "Write report"), imported("2", "Renamed in TickTick"), imported("3", "Call Sam"), imported("4", "Dial", "tt-3")]
+            .map((t) => makeChange("task", t.id, t, device.tick())),
+          makeChange("task", dup.id, dup, new HybridClock("ticktick", () => 2000).tick()),
+        ],
+      },
+    });
+    const pull = async () => new Map(((await app.inject({ method: "GET", url: "/api/sync?since=0", headers })).json().records as { type: string; id: string; data: Task }[]).map((r) => [`${r.type}:${r.id}`, r.data]));
+
+    await app.inject({ method: "POST", url: "/api/ticktick/token", headers, payload: { token: "tok", zone: "UTC" } });
+    let status = (await app.inject({ method: "GET", url: "/api/ticktick", headers })).json();
+    for (let i = 0; i < 50 && !status.lastResult && !status.lastError; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      status = (await app.inject({ method: "GET", url: "/api/ticktick", headers })).json();
+    }
+    expect(status.lastError).toBeNull();
+    expect(status.lastResult).toMatchObject({ linked: 3, completedHere: 0, created: 2 }); // Garden + Inbox tasks
+    let data = await pull();
+    expect(data.get("task:tt-1")).toMatchObject({ sourceId: "ticktick:64aa01", status: "open", priority: 5 });
+    expect(data.get("task:tt-3")).toMatchObject({ sourceId: "ticktick:64aa03", status: "open" });
+    expect(data.get("task:tt-4")).toMatchObject({ sourceId: "ticktick:64aa04", parentId: "tt-3" });
+    expect(data.get("task:tt-64aa03")).toMatchObject({ deleted: true });
+    expect(data.get("task:tt-2")).toMatchObject({ sourceId: "ticktick:2", status: "open" }); // unmatched: left alone
+    expect(data.has("task:tt-64aa01")).toBe(false);
+
+    // Ticking a matched task in GSD completes it in TickTick; finishing one there completes it here.
+    const later = new HybridClock("browser", () => Date.now() + 1000);
+    await app.inject({ method: "POST", url: "/api/sync", headers, payload: { changes: [makeChange("task", "tt-3", { status: "completed", completedAt: new Date(Date.now() + 1000).toISOString() }, later.tick())] } });
+    tt.state.tasks.p1 = tt.state.tasks.p1!.filter((t) => t.id !== "64aa01");
+    const r = (await app.inject({ method: "POST", url: "/api/ticktick/sync", headers })).json();
+    expect(r).toMatchObject({ completedThere: 1, completedHere: 1, created: 0 });
+    expect(tt.state.completed).toEqual(["64aa03"]);
+    data = await pull();
+    expect(data.get("task:tt-1")).toMatchObject({ status: "completed" });
+    expect(data.get("task:tt-2")).toMatchObject({ status: "open" });
   });
 });

@@ -50,6 +50,16 @@ function isValidRecord(r: unknown): r is SyncRecord {
 export async function buildApp(opts: AppOptions) {
   const db = openDb(opts.dbPath);
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 20 * 1024 * 1024 });
+  // Accept POSTs that say JSON but send no body (buttons like "Sync now"), instead of a bare 400.
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => {
+    const text = String(body);
+    if (!text.trim()) return done(null, undefined);
+    try {
+      done(null, JSON.parse(text));
+    } catch {
+      done(Object.assign(new Error("That request wasn't valid JSON."), { statusCode: 400 }), undefined);
+    }
+  });
   app.addHook("onClose", async () => db.close());
 
   if (opts.backupDir) {
