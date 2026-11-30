@@ -29,7 +29,7 @@ function fakeTickTick() {
       expect(String(init?.body)).toContain("code=the-code");
       return json({ access_token: "tok", expires_in: 15552000 });
     }
-    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer tok");
+    if ((init?.headers as Record<string, string>).Authorization !== "Bearer tok") return json({ error: "unauthorized" }, 401);
     const path = url.replace("https://api.ticktick.com/open/v1", "");
     if (path === "/project") return json(state.projects);
     const data = path.match(/^\/project\/([^/]+)\/data$/);
@@ -131,5 +131,32 @@ describe("TickTick live sync", () => {
     const headers = { authorization: `Bearer ${login.json().token}` };
     expect((await app.inject({ method: "GET", url: "/api/ticktick", headers })).json()).toMatchObject({ configured: false, connected: false });
     expect((await app.inject({ method: "POST", url: "/api/ticktick/connect", headers, payload: {} })).statusCode).toBe(400);
+  });
+
+
+  it("connects with a personal API token, without a registered app", async () => {
+    const tt = fakeTickTick();
+    app = await buildApp({ dbPath: ":memory:", password: "secret", fetchImpl: tt.fetchImpl });
+    const login = await app.inject({ method: "POST", url: "/api/login", payload: { password: "secret" } });
+    const headers = { authorization: `Bearer ${login.json().token}` };
+
+    // The route needs a GSD sign-in, and a token TickTick rejects isn't kept.
+    expect((await app.inject({ method: "POST", url: "/api/ticktick/token", payload: { token: "tok" } })).statusCode).toBe(401);
+    const bad = await app.inject({ method: "POST", url: "/api/ticktick/token", headers, payload: { token: "wrong" } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toContain("didn't accept");
+    expect((await app.inject({ method: "GET", url: "/api/ticktick", headers })).json()).toMatchObject({ configured: false, connected: false });
+
+    // A pasted token (with stray spaces or a "Bearer " prefix) connects and starts a sync.
+    const good = await app.inject({ method: "POST", url: "/api/ticktick/token", headers, payload: { token: " Bearer tok ", zone: "America/Vancouver" } });
+    expect(good.statusCode).toBe(200);
+    let status = (await app.inject({ method: "GET", url: "/api/ticktick", headers })).json();
+    for (let i = 0; i < 50 && !status.lastResult; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      status = (await app.inject({ method: "GET", url: "/api/ticktick", headers })).json();
+    }
+    expect(status).toMatchObject({ connected: true, lastError: null, lastResult: { created: 4 } });
+    expect(tt.state.tokenRequests).toBe(0);
+    expect(JSON.stringify(status)).not.toContain("tok\"");
   });
 });
