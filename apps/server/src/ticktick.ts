@@ -47,6 +47,8 @@ export interface SyncResult {
   completedThere: number;
   /** Tasks from the backup import matched to TickTick in this run. */
   linked?: number;
+  /** Backup tasks the first version of the sync wrongly marked done, reopened. */
+  reopened?: number;
   skippedProjects: string[];
 }
 
@@ -63,8 +65,11 @@ const K = {
   lastError: "ticktick.lastError",
   lastResult: "ticktick.lastResult",
   pushed: "ticktick.pushed",
+  repaired: "ticktick.repairedFirstSync",
   project: (id: string) => `ticktick.project.${id}`,
 };
+
+const SCHEDULE_FIELDS = ["dueDate", "startDate", "allDay", "repeat", "reminders"] as const;
 
 export class TickTickError extends Error {
   constructor(message: string, public status = 0) {
@@ -79,6 +84,49 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
   const seenPut = db.raw.prepare("INSERT INTO ticktick_seen(task_id, project_id, fields) VALUES(?, ?, ?) ON CONFLICT(task_id) DO UPDATE SET project_id = excluded.project_id, fields = excluded.fields");
   const seenDel = db.raw.prepare("DELETE FROM ticktick_seen WHERE task_id = ?");
   let running: Promise<SyncResult> | null = null;
+  const recordClocks = db.raw.prepare<[string], { clocks: string }>("SELECT clocks FROM records WHERE type = 'task' AND id = ?");
+  const fieldClocks = (id: string) => {
+    const row = recordClocks.get(id);
+    return row ? (JSON.parse(row.clocks) as Record<string, string>) : null;
+  };
+  const byThisSync = (clock: string | undefined) => !!clock && HybridClock.parse(clock)[2] === "ticktick";
+  /** Created by an earlier sync and not changed by anyone since. */
+  const onlySyncTouched = (id: string) => {
+    const c = fieldClocks(id);
+    return !!c && Object.values(c).every(byThisSync);
+  };
+
+  /**
+   * One-time repair for the first version of this sync (30 Nov 2026). It couldn't match tasks from
+   * the backup, so it marked them done and brought TickTick's copies in as new tasks. Reopen those
+   * backup tasks; the matching that follows then drops the copies. A backup task is left as it is
+   * when its copy was changed in GSD since, so nothing done there is undone.
+   */
+  function repairFirstSync(): number {
+    if (db.meta.get(K.repaired)) return 0;
+    const all = db.all<Task>("task");
+    const copies = new Map<string, Task[]>();
+    for (const t of all) {
+      if (/^tt-\d+$/.test(t.id) || t.sourceId !== `ticktick:${t.id.slice(3)}`) continue;
+      const key = `${t.listId}\0${t.title.trim()}`;
+      copies.set(key, [...(copies.get(key) ?? []), t]);
+    }
+    const pushed = new Set<string>(JSON.parse(db.meta.get(K.pushed) ?? "[]") as string[]);
+    let reopened = 0;
+    for (const t of all) {
+      if (!/^tt-\d+$/.test(t.id) || t.deleted || t.status !== "completed") continue;
+      const c = fieldClocks(t.id);
+      if (!c || !byThisSync(c.status) || !byThisSync(c.completedAt)) continue;
+      const mine = copies.get(`${t.listId}\0${t.title.trim()}`) ?? [];
+      if (mine.some((copy) => !onlySyncTouched(copy.id))) continue;
+      write("task", t.id, { status: "open", completedAt: null });
+      pushed.delete(t.id);
+      reopened++;
+    }
+    db.meta.set(K.pushed, JSON.stringify([...pushed]));
+    db.meta.set(K.repaired, new Date().toISOString());
+    return reopened;
+  }
 
   function redirectUrl(origin?: string): string | null {
     const base = (cfg?.publicUrl || origin || "").replace(/\/+$/, "");
@@ -174,6 +222,8 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
     const zone = db.meta.get(K.zone) ?? "UTC";
     const connectedAt = db.meta.get(K.connectedAt) ?? new Date().toISOString();
     const result: SyncResult = { lists: 0, created: 0, updated: 0, completedHere: 0, completedThere: 0, skippedProjects: [] };
+    const reopened = repairFirstSync();
+    if (reopened) result.reopened = reopened;
 
     // 1. Read every task list, plus the Inbox (not in the project list).
     const projects = (await api<TickTickApiProject[]>("/project")).filter((p) => !p.closed && p.kind !== "NOTE");
@@ -224,24 +274,22 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
       const ttId = tickTickId(t);
       if (ttId && !t.deleted && !isBackupNumber(ttId) && (!bySource.has(ttId) || t.status === "open")) bySource.set(ttId, t);
     }
-    const candidates = new Map<string, Task[]>(); // list + title -> unlinked open tasks from the backup
+    // list + title -> unlinked tasks from the backup, open ones first. A task already finished in GSD
+    // is matched too, so TickTick's open copy doesn't come back as a new task.
+    const candidates = new Map<string, Task[]>();
     for (const t of tasks.values()) {
       const ttId = tickTickId(t);
-      if (!ttId || !isBackupNumber(ttId) || t.deleted || t.status !== "open") continue;
+      if (!ttId || !isBackupNumber(ttId) || t.deleted) continue;
       const key = `${t.listId}\0${t.title.trim()}`;
       candidates.set(key, [...(candidates.get(key) ?? []), t]);
     }
+    for (const pool of candidates.values()) pool.sort((a, b) => Number(b.status === "open") - Number(a.status === "open"));
     const takeCandidate = (t: TickTickApiTask) => {
       const list = listOf(t);
       const pool = list ? candidates.get(`${list}\0${(t.title ?? "").trim()}`) : undefined;
       return pool?.shift();
     };
     // Tasks an earlier sync created before backup tasks could be matched, untouched since.
-    const recordClocks = db.raw.prepare<[string], { clocks: string }>("SELECT clocks FROM records WHERE type = 'task' AND id = ?");
-    const onlySyncTouched = (id: string) => {
-      const row = recordClocks.get(id);
-      return !!row && Object.values(JSON.parse(row.clocks) as Record<string, string>).every((c) => HybridClock.parse(c)[2] === "ticktick");
-    };
 
     const gsdIdFor = new Map<string, string>(); // TickTick id -> GSD id
     let linked = 0;
@@ -318,6 +366,11 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
         result.created++;
       } else if (!current.deleted && current.status === "open") {
         const changes = fieldsToWrite(next, previous, current);
+        // The first time a task is seen, never move its dates back: GSD may have moved a repeating
+        // task on, or rescheduled it, after the backup was taken.
+        if (!previous && current.dueDate && (!next.dueDate || next.dueDate < current.dueDate)) {
+          for (const k of SCHEDULE_FIELDS) delete (changes as Record<string, unknown>)[k];
+        }
         if (Object.keys(changes).length) {
           write("task", id, changes as Record<string, unknown>);
           result.updated++;
