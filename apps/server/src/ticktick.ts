@@ -128,6 +128,22 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
     db.meta.delete(K.lastError);
   }
 
+  /**
+   * Connect with a personal API token (TickTick: Settings > Account > API Token) instead of OAuth,
+   * so no app has to be registered. The token is checked against TickTick before it's kept.
+   */
+  async function connectWithToken(token: string, displayZone: string): Promise<void> {
+    const accessToken = token.trim().replace(/^Bearer\s+/i, "");
+    if (!/^[\w.~+/=-]{1,512}$/.test(accessToken)) throw new TickTickError("That doesn't look like a TickTick API token.");
+    const res = await fetchImpl(`${API}/project`, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (res.status === 401 || res.status === 403) throw new TickTickError("TickTick didn't accept that token. Check you copied all of it.", res.status);
+    if (!res.ok) throw new TickTickError(`TickTick returned ${res.status} when checking the token.`, res.status);
+    db.meta.set(K.token, JSON.stringify({ accessToken, expiresAt: null, personal: true }));
+    db.meta.set(K.zone, displayZone);
+    if (!db.meta.get(K.connectedAt)) db.meta.set(K.connectedAt, new Date().toISOString());
+    db.meta.delete(K.lastError);
+  }
+
   function disconnect() {
     db.meta.delete(K.token);
     db.meta.delete(K.connectedAt);
@@ -142,7 +158,7 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
       ...init,
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
     });
-    if (res.status === 401) throw new TickTickError("TickTick sign-in expired. Press Connect TickTick again.", 401);
+    if (res.status === 401) throw new TickTickError("TickTick no longer accepts GSD's sign-in. Connect TickTick again.", 401);
     if (!res.ok) throw new TickTickError(`TickTick returned ${res.status} for ${path.split("/").slice(0, 3).join("/")}`, res.status);
     const text = await res.text();
     return (text ? JSON.parse(text) : null) as T;
@@ -260,7 +276,7 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
 
   /** Run one sync, recording the outcome. Concurrent calls share one run. */
   function sync(): Promise<SyncResult> {
-    if (!cfg || !db.meta.get(K.token)) return Promise.reject(new TickTickError("Not connected to TickTick."));
+    if (!db.meta.get(K.token)) return Promise.reject(new TickTickError("Not connected to TickTick."));
     if (running) return running;
     running = syncOnce()
       .then((r) => {
@@ -277,5 +293,5 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
     return running;
   }
 
-  return { status, authorizeUrl, finishAuth, disconnect, sync, isConnected: () => !!cfg && !!db.meta.get(K.token) };
+  return { status, authorizeUrl, finishAuth, connectWithToken, disconnect, sync, isConnected: () => !!db.meta.get(K.token) };
 }

@@ -223,6 +223,18 @@ export async function buildApp(opts: AppOptions) {
     }
   });
 
+  app.post("/api/ticktick/token", { preHandler: requireAuth }, async (req, reply) => {
+    const body = (req.body ?? {}) as { token?: unknown; zone?: unknown };
+    const zone = String(body.zone ?? "UTC").slice(0, 64);
+    try {
+      await ticktick.connectWithToken(String(body.token ?? ""), zone);
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message });
+    }
+    runTickTick();
+    return { ok: true };
+  });
+
   // TickTick sends the browser back here after sign-in, so there is no bearer token; the
   // one-time state from /connect proves the request started in GSD.
   app.get("/api/ticktick/callback", async (req, reply) => {

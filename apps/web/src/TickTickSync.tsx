@@ -15,6 +15,7 @@ export function TickTickSync() {
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [token, setToken] = useState("");
 
   const load = () => request<Status>("/api/ticktick").then(setStatus).catch((e: Error) => setError(e.message));
   useEffect(() => { void load(); }, []);
@@ -30,6 +31,21 @@ export function TickTickSync() {
       setError((e as Error).message);
       setBusy(false);
     }
+  }
+
+  async function connectToken(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      await request("/api/ticktick/token", { method: "POST", body: JSON.stringify({ token, zone }) });
+      setToken("");
+      await load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
   }
 
   async function runSync() {
@@ -57,16 +73,28 @@ export function TickTickSync() {
   return (
     <div className="ticktick-sync" aria-label="TickTick live sync" role="region">
       <h2 className="section-title">TickTick live sync</h2>
-      {!status.configured ? (
-        <p className="muted">
-          Keeps GSD up to date with TickTick every 15 minutes while you move over. To turn it on, register an app at{" "}
-          <a href="https://developer.ticktick.com/manage" target="_blank" rel="noreferrer">developer.ticktick.com</a> with the
-          redirect URL <code>{location.origin}/api/ticktick/callback</code>, then add its Client ID and Secret to the server's settings.
-        </p>
-      ) : !status.connected ? (
+      {!status.connected ? (
         <>
           <p>Every 15 minutes GSD brings in new tasks and edits from TickTick, and ticking a task off here completes it in TickTick too.</p>
-          <button className="primary" disabled={busy} onClick={() => void connect()}>Connect TickTick</button>
+          <p className="muted">
+            In TickTick on the web, open <strong>Settings → Account → API Token</strong>, create a token, and paste it here.
+          </p>
+          <form className="row-actions" onSubmit={(e) => void connectToken(e)}>
+            <input
+              type="password"
+              autoComplete="off"
+              placeholder="TickTick API token"
+              aria-label="TickTick API token"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+            />
+            <button className="primary" disabled={busy || !token.trim()}>{busy ? "Checking…" : "Connect"}</button>
+          </form>
+          {status.configured && (
+            <p className="muted">
+              Or <button className="link-btn" disabled={busy} onClick={() => void connect()}>sign in with TickTick</button> instead.
+            </p>
+          )}
         </>
       ) : (
         <>

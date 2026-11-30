@@ -73,10 +73,14 @@ test("imports a Notion export into Notes", async ({ page }) => {
   await expect(page.locator(".note-body table")).toContainText("Tent");
 });
 
-test("Import explains how to turn on TickTick live sync", async ({ page }) => {
+test("Import lets you connect TickTick with an API token", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: /Import/ }).click();
   const card = page.getByRole("region", { name: "TickTick live sync" });
-  await expect(card).toContainText("developer.ticktick.com");
-  await expect(card).toContainText("/api/ticktick/callback");
+  await expect(card).toContainText("Settings → Account → API Token");
+  await expect(card.getByRole("button", { name: "Connect" })).toBeDisabled();
+  // The test server can't reach TickTick, so a pasted token shows an error instead of connecting.
+  await card.getByLabel("TickTick API token").fill("not a token");
+  await card.getByRole("button", { name: "Connect" }).click();
+  await expect(card.getByRole("alert")).toContainText("doesn't look like a TickTick API token");
 });
