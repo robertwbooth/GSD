@@ -321,7 +321,12 @@ export function createTickTickSync(db: DB, cfg: TickTickConfig | null, fetchImpl
     const gone: Task[] = [];
     for (const t of tasks.values()) {
       const ttId = tickTickId(t);
-      if (!ttId || isBackupNumber(ttId) || relinked.has(t.id)) continue;
+      if (!ttId || relinked.has(t.id)) continue;
+      // The repair reopened every backup task the first version closed, including ones that really
+      // are done in TickTick. One that still matches nothing there goes back to done, unless Rob
+      // has changed it since.
+      const reopenedByRepair = isBackupNumber(ttId) && byThisSync(fieldClocks(t.id)?.status);
+      if (isBackupNumber(ttId) && !reopenedByRepair) continue;
       if (t.deleted || t.status !== "open" || open.has(t.id) || liveById.has(ttId)) continue;
       if (!fetched.has(t.listId)) continue;
       if (t.parentId && !apiHasParents) continue; // can't tell subtasks apart, so leave them
