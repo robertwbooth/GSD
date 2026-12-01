@@ -24,7 +24,7 @@ export interface AppOptions {
   ticktickIntervalMs?: number;
 }
 
-const ENTITY_TYPES = new Set(["task", "list", "section", "folder", "filter", "page"]);
+const ENTITY_TYPES = new Set(["task", "list", "section", "folder", "filter", "page", "packlist", "packitem"]);
 const FEEDBACK_KINDS = new Set(["bug", "idea", "change"]);
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");

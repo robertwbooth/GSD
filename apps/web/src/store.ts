@@ -28,7 +28,7 @@ interface Meta {
 const DB_NAME = "gsd";
 const PUSH_BATCH = 1000;
 let idb: IDBPDatabase | null = null;
-const records: Records = { task: new Map(), list: new Map(), section: new Map(), folder: new Map(), filter: new Map(), page: new Map() };
+const records: Records = { task: new Map(), list: new Map(), section: new Map(), folder: new Map(), filter: new Map(), page: new Map(), packlist: new Map(), packitem: new Map() };
 let outbox: SyncRecord[] = [];
 let meta: Meta = { token: null, cursor: 0, device: "" };
 let clock: HybridClock;
@@ -63,7 +63,7 @@ export async function init(): Promise<void> {
   clock = new HybridClock(meta.device);
   const all = (await idb.getAll("records")) as SyncRecord[];
   for (const r of all) {
-    records[r.type].set(r.id, r);
+    records[r.type]?.set(r.id, r);
     for (const c of Object.values(r.clocks)) clock.observe(c);
   }
   outbox = (await idb.getAll("outbox")) as SyncRecord[];
@@ -227,6 +227,7 @@ async function doSync(): Promise<void> {
       const tx = idb!.transaction("records", "readwrite");
       for (const incoming of page.records) {
         const map = records[incoming.type];
+        if (!map) continue; // a record type this build doesn't know yet
         const { record, changed } = mergeRecord(map.get(incoming.id), incoming);
         for (const c of Object.values(incoming.clocks)) clock.observe(c);
         if (changed) {

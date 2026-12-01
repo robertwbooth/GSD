@@ -58,6 +58,18 @@ describe("sync", () => {
     expect(r.json().records).toHaveLength(0);
   });
 
+  it("syncs packing lists and their items", async () => {
+    const headers = await setup();
+    const c = new HybridClock("a", () => 1000);
+    const changes = [
+      makeChange("packlist", "pl1", { id: "pl1", name: "Japan", categories: ["Clothing"] }, c.tick()),
+      makeChange("packitem", "pi1", { id: "pi1", listId: "pl1", title: "Passport", packed: false }, c.tick()),
+    ];
+    expect((await app.inject({ method: "POST", url: "/api/sync", headers, payload: { changes } })).statusCode).toBe(200);
+    const r = await app.inject({ method: "GET", url: "/api/sync?since=0", headers });
+    expect(r.json().records.map((x: { type: string }) => x.type).sort()).toEqual(["packitem", "packlist"]);
+  });
+
   it("rejects malformed changes", async () => {
     const headers = await setup();
     const r = await app.inject({ method: "POST", url: "/api/sync", headers, payload: { changes: [{ id: "x", type: "evil" }] } });

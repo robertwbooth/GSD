@@ -117,7 +117,40 @@ export interface Page {
   sourceId: string | null;
 }
 
-export type EntityType = "task" | "list" | "section" | "folder" | "filter" | "page";
+/** A Notion-style packing list database, e.g. one per trip. */
+export interface PackList {
+  id: string;
+  name: string;
+  /** Emoji shown before the name. */
+  icon: string | null;
+  /** Category options in display order (like a Notion select property). */
+  categories: string[];
+  sortOrder: number;
+  createdAt: string;
+  deleted: boolean;
+  sourceId: string | null;
+}
+
+export type PackPriority = "High" | "Medium" | "Low";
+
+/** One row of a packing list. Rows nest one level through parentId, like Notion sub-items. */
+export interface PackItem {
+  id: string;
+  listId: string;
+  title: string;
+  category: string | null;
+  quantity: number | null;
+  packed: boolean;
+  priority: PackPriority | null;
+  notes: string;
+  purchaseNeeded: boolean;
+  parentId: string | null;
+  sortOrder: number;
+  deleted: boolean;
+  sourceId: string | null;
+}
+
+export type EntityType = "task" | "list" | "section" | "folder" | "filter" | "page" | "packlist" | "packitem";
 
 export interface EntityMap {
   task: Task;
@@ -126,6 +159,8 @@ export interface EntityMap {
   folder: Folder;
   filter: Filter;
   page: Page;
+  packlist: PackList;
+  packitem: PackItem;
 }
 
 export const INBOX_ID = "inbox";

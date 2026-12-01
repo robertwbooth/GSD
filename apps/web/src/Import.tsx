@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { TickTickSync } from "./TickTickSync";
 import { unzipSync } from "fflate";
-import { importNotion, importTickTick, isTickTickBackup, tickTickNotesToPages, type Page, type TickTickImport } from "@gsd/core";
+import { findPackingLists, importNotion, importPackingCsv, importTickTick, isPackingCsv, isTickTickBackup, tickTickNotesToPages, type Page, type PackingImport, type TickTickImport } from "@gsd/core";
 import * as store from "./store";
 
 type Stage =
   | { step: "pick" }
   | { step: "preview"; data: TickTickImport; fileName: string }
-  | { step: "notion"; pages: Page[]; warnings: string[]; fileName: string }
+  | { step: "notion"; pages: Page[]; warnings: string[]; fileName: string; packing: PackingImport[] }
+  | { step: "packing"; packing: PackingImport[]; fileName: string }
   | { step: "importing" }
-  | { step: "done"; added: number; skipped: number; pages: number }
+  | { step: "done"; added: number; skipped: number; pages: number; packItems?: number; packListId?: string }
   | { step: "error"; message: string };
 
 export function ImportPage({ onOpenSidebar }: { onOpenSidebar: () => void }) {
@@ -32,14 +33,26 @@ export function ImportPage({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             for (const [inner, b] of Object.entries(unzipSync(bytes))) files.set(inner, /\.(md|csv)$/i.test(inner) ? decoder.decode(b) : b);
           }
         }
-        const result = importNotion(files);
-        setStage({ step: "notion", pages: result.pages, warnings: result.warnings, fileName: file.name });
+        const packing = findPackingLists(files);
+        let result: { pages: Page[]; warnings: string[] } = { pages: [], warnings: [] };
+        try {
+          result = importNotion(files);
+        } catch (e) {
+          // A zip of just a packing list database has no pages, which is fine.
+          if (!packing.length) throw e;
+        }
+        setStage({ step: "notion", pages: result.pages, warnings: result.warnings, fileName: file.name, packing });
       } catch (e) {
         setStage({ step: "error", message: `Couldn't read that Notion export: ${(e as Error).message}` });
       }
       return;
     }
     const text = await file.text();
+    if (isPackingCsv(text)) {
+      const name = file.name.replace(/\s[0-9a-f]{32}(_all)?\.csv$/i, "").replace(/(_all)?\.csv$/i, "") || "Packing List";
+      setStage({ step: "packing", packing: [importPackingCsv(text, name)], fileName: file.name });
+      return;
+    }
     if (!isTickTickBackup(text)) {
       setStage({ step: "error", message: "This file doesn't look like a TickTick backup. In TickTick, go to Settings → Account → Generate Backup, and choose that CSV." });
       return;
@@ -72,12 +85,36 @@ export function ImportPage({ onOpenSidebar }: { onOpenSidebar: () => void }) {
     setStage({ step: "done", added: newTasks, skipped: tasks.length - newTasks, pages: pages.length });
   }
 
-  async function runNotion(pages: Page[]) {
+  async function runNotion(pages: Page[], packing: PackingImport[]) {
     setStage({ step: "importing" });
     await store.sync();
     const fresh = pages.filter((p) => !store.get("page", p.id));
-    await store.saveMany(fresh.map((p) => ({ type: "page" as const, id: p.id, fields: p })));
-    setStage({ step: "done", added: 0, skipped: pages.length - fresh.length, pages: fresh.length });
+    const pack = packingEdits(packing);
+    await store.saveMany([...fresh.map((p) => ({ type: "page" as const, id: p.id, fields: p })), ...pack.edits]);
+    setStage({ step: "done", added: 0, skipped: pages.length - fresh.length + pack.skipped, pages: fresh.length, packItems: pack.items, packListId: packing[0]?.list.id });
+  }
+
+  /** Only lists and items that aren't here yet, so importing again never undoes ticks or edits. */
+  function packingEdits(packing: PackingImport[]) {
+    const lists = packing.map((p) => p.list).filter((l) => !store.get("packlist", l.id));
+    const all = packing.flatMap((p) => p.items);
+    const items = all.filter((i) => !store.get("packitem", i.id));
+    return {
+      edits: [
+        ...lists.map((l) => ({ type: "packlist" as const, id: l.id, fields: { ...l, sortOrder: Date.now() + l.sortOrder } })),
+        ...items.map((i) => ({ type: "packitem" as const, id: i.id, fields: i })),
+      ],
+      items: items.length,
+      skipped: all.length - items.length,
+    };
+  }
+
+  async function runPacking(packing: PackingImport[]) {
+    setStage({ step: "importing" });
+    await store.sync();
+    const pack = packingEdits(packing);
+    await store.saveMany(pack.edits);
+    setStage({ step: "done", added: 0, skipped: pack.skipped, pages: 0, packItems: pack.items, packListId: packing[0]?.list.id });
   }
 
   return (
@@ -91,6 +128,7 @@ export function ImportPage({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           <>
             <p><b>TickTick:</b> open <b>Settings → Account → Generate Backup</b>, then choose the CSV file here. Tasks, lists and notes all come over.</p>
             <p><b>Notion:</b> open <b>Settings → Workspace → Export all workspace content</b>, choose <b>Markdown &amp; CSV</b> with subpages included, then choose the zip file here.</p>
+            <p><b>Notion packing list:</b> open the database, choose <b>⋯ → Export → Markdown &amp; CSV</b>, then choose the zip (or the CSV inside it) here. Any Notion database with a <b>Packed</b> column comes over to Packing.</p>
             <label className="file-pick">
               <input type="file" accept=".csv,.zip,text/csv" aria-label="Choose backup file" onChange={(e) => void pick(e.target.files?.[0])} />
             </label>
@@ -128,10 +166,29 @@ export function ImportPage({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             <ul className="import-summary">
               <li><b>{stage.pages.length}</b> Notion pages, including <b>{stage.pages.filter((p) => !p.parentId).length}</b> top-level pages</li>
               <li>Databases come over as tables, with each row's page inside</li>
+              {stage.packing.map((p) => <li key={p.list.id}><b>{p.list.name}</b>: a packing list with <b>{p.items.length}</b> items, which goes into Packing</li>)}
             </ul>
             {stage.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
             <div className="import-actions">
-              <button className="primary" onClick={() => void runNotion(stage.pages)}>Import</button>
+              <button className="primary" onClick={() => void runNotion(stage.pages, stage.packing)}>Import</button>
+              <button className="link-btn" onClick={() => setStage({ step: "pick" })}>Cancel</button>
+            </div>
+          </>
+        )}
+
+        {stage.step === "packing" && (
+          <>
+            <h2 className="section-title">Ready to import {stage.fileName}</h2>
+            <ul className="import-summary">
+              {stage.packing.map((p) => (
+                <li key={p.list.id}>
+                  <b>{p.list.name}</b>: <b>{p.items.length}</b> items ({p.items.filter((i) => i.parentId).length} of them sub-items),{" "}
+                  <b>{p.items.filter((i) => i.packed).length}</b> already packed
+                </li>
+              ))}
+            </ul>
+            <div className="import-actions">
+              <button className="primary" onClick={() => void runPacking(stage.packing)}>Import</button>
               <button className="link-btn" onClick={() => setStage({ step: "pick" })}>Cancel</button>
             </div>
           </>
@@ -145,12 +202,14 @@ export function ImportPage({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             <p>
               {stage.added > 0 && <>Added <b>{stage.added}</b> tasks. </>}
               {stage.pages > 0 && <>Added <b>{stage.pages}</b> pages to Notes. </>}
-              {stage.added === 0 && stage.pages === 0 && <>Nothing new to add. </>}
+              {!!stage.packItems && <>Added <b>{stage.packItems}</b> items to Packing. </>}
+              {stage.added === 0 && stage.pages === 0 && !stage.packItems && <>Nothing new to add. </>}
               {stage.skipped > 0 && <>Skipped <b>{stage.skipped}</b> that were already here.</>}
             </p>
             <p className="muted">They'll sync to your other devices in the next few seconds.</p>
             <a href="#/today" className="primary as-link">Go to Today</a>{" "}
             {stage.pages > 0 && <a href="#/notes" className="link-btn">Open Notes</a>}{" "}
+            {stage.packListId && <a href={`#/packing/${encodeURIComponent(stage.packListId)}`} className="link-btn">Open packing list</a>}{" "}
             <button className="link-btn" onClick={() => setStage({ step: "pick" })}>Import another file</button>
           </div>
         )}
