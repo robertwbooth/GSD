@@ -20,13 +20,31 @@ interface UndoEntry {
 
 let lastUndo: UndoEntry | null = null;
 const undoListeners = new Set<(e: UndoEntry | null) => void>();
+let collecting: UndoEntry | null = null;
 function setUndo(e: UndoEntry | null) {
+  if (collecting && e) {
+    collecting.restore.push(...e.restore);
+    collecting.remove.push(...e.remove);
+    return;
+  }
   lastUndo = e;
   for (const l of undoListeners) l(e);
 }
 export function onUndoChange(l: (e: UndoEntry | null) => void) {
   undoListeners.add(l);
   return () => undoListeners.delete(l);
+}
+
+/** Run several task actions as one, so a single Undo reverses them all (used for multi-select). */
+export function batch(label: string, fn: () => void) {
+  const entry: UndoEntry = { label, restore: [], remove: [] };
+  collecting = entry;
+  try {
+    fn();
+  } finally {
+    collecting = null;
+  }
+  setUndo(entry.restore.length || entry.remove.length ? entry : null);
 }
 
 function snapshot(task: Task, keys: (keyof Task)[]): Partial<Task> {

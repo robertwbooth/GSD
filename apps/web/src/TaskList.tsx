@@ -29,8 +29,9 @@ import {
   updateTask,
   type QuickAddContext,
 } from "./actions";
-import { openContextMenu } from "./ContextMenu";
-import { pageMenu, taskMenu } from "./menus";
+import { openContextMenu, openMenuAt } from "./ContextMenu";
+import { pageMenu, taskMenu, tasksMenu } from "./menus";
+import { clearPicked, getPicked, pickRange, setAnchor, togglePicked, usePicked } from "./selection";
 import { describeView, type View } from "./view";
 import { useSyncState } from "./hooks";
 import { sync } from "./store";
@@ -76,6 +77,8 @@ export function TaskListView({
   const readOnly = view.kind === "smart" && ["completed", "wontdo", "trash"].includes(view.id);
   const [showCompleted, setShowCompleted] = useState(false);
   const [limit, setLimit] = useState(300);
+  const viewKey = JSON.stringify(view);
+  useEffect(() => clearPicked(), [viewKey]);
 
   const ctx: QuickAddContext = {
     listId: view.kind === "list" ? view.id : INBOX_ID,
@@ -104,6 +107,7 @@ export function TaskListView({
           </div>
         )}
       </header>
+      <PickedBar />
       {list?.archived && (
         <div className="banner" role="status">
           This list is archived. Its tasks stay out of Today and the other smart lists.
@@ -239,6 +243,30 @@ export function TaskRow({
 }) {
   const kids = childMap?.get(task.id) ?? [];
   const [expanded, setExpanded] = useState(true);
+  const picked = usePicked();
+  const isPicked = picked.has(task.id);
+
+  function click(e: React.MouseEvent<HTMLDivElement>) {
+    if (e.shiftKey) {
+      window.getSelection()?.removeAllRanges();
+      const pane = e.currentTarget.closest(".list-pane") ?? document;
+      const ordered = [...pane.querySelectorAll<HTMLElement>("[data-task-id]")].map((el) => el.dataset.taskId!);
+      pickRange(task.id, ordered, selectedId ?? null);
+    } else if (e.metaKey || e.ctrlKey) {
+      togglePicked(task.id, selectedId ?? null);
+    } else {
+      setAnchor(task.id);
+      onSelect(task.id);
+    }
+  }
+
+  function contextMenu(e: React.MouseEvent) {
+    const ids = getPicked();
+    if (ids.has(task.id) && ids.size > 1) {
+      const many = allTasks().filter((t) => ids.has(t.id));
+      openContextMenu(e, tasksMenu(many), `${many.length} tasks`);
+    } else openContextMenu(e, taskMenu(task, onSelect), task.title || "Untitled");
+  }
   const listName = allLists().find((l) => l.id === task.listId)?.name;
   const overdue = task.status === "open" && task.dueDate && (task.allDay ? startOfDay(new Date(task.dueDate)) < startOfDay(new Date()) : new Date(task.dueDate) < new Date());
   const doneChecks = task.checklist.filter((c) => c.done).length;
@@ -246,10 +274,14 @@ export function TaskRow({
   return (
     <>
       <div
-        className={`task-row${selected ? " selected" : ""}${task.status !== "open" ? " done" : ""}`}
+        className={`task-row${selected ? " selected" : ""}${isPicked ? " picked" : ""}${task.status !== "open" ? " done" : ""}`}
         style={{ paddingLeft: 12 + depth * 24 }}
-        onClick={() => onSelect(task.id)}
-        onContextMenu={(e) => openContextMenu(e, taskMenu(task, onSelect), task.title || "Untitled")}
+        // Shift and Cmd/Ctrl pick tasks; stop the browser selecting text as well.
+        onMouseDown={(e) => { if (e.shiftKey || e.metaKey || e.ctrlKey) e.preventDefault(); }}
+        onClick={click}
+        onContextMenu={contextMenu}
+        aria-selected={isPicked || selected}
+        data-task-id={task.id}
         draggable={draggable}
         onDragStart={(e: DragEvent) => e.dataTransfer.setData("text/task-id", task.id)}
         data-testid="task-row"
@@ -427,5 +459,26 @@ function SyncWarning() {
     <button className="sync-warning" onClick={() => void sync()} title="Tap to retry">
       {state === "offline" ? "Offline" : "Not syncing"} · retry
     </button>
+  );
+}
+
+/** Shown while several tasks are picked: what's picked, and the same actions as right-click. */
+function PickedBar() {
+  const picked = usePicked();
+  useEffect(() => {
+    if (!picked.size) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") clearPicked(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picked.size]);
+  if (picked.size < 2) return null;
+  const tasks = allTasks().filter((t) => picked.has(t.id));
+  return (
+    <div className="picked-bar" role="toolbar" aria-label="Selected tasks">
+      <strong>{tasks.length} selected</strong>
+      <button className="primary" onClick={(e) => openMenuAt(e.currentTarget, tasksMenu(tasks), `${tasks.length} tasks`)}>Actions</button>
+      <button className="link-btn" onClick={clearPicked}>Clear</button>
+      <span className="muted">Shift-click picks a range, ⌘/Ctrl-click one at a time.</span>
+    </div>
   );
 }

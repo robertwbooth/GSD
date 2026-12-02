@@ -1,6 +1,8 @@
 import { addDays, INBOX_ID, PRIORITY_LABEL, startOfDay, type Priority, type Task } from "@gsd/core";
 import {
   allLists,
+  allTags,
+  batch,
   changeTask,
   createPage,
   deletePage,
@@ -16,6 +18,7 @@ import {
 } from "./actions";
 import type { MenuItem } from "./ContextMenu";
 import { splitEmoji } from "./Sidebar";
+import { clearPicked } from "./selection";
 import { get } from "./store";
 
 const PRIORITY_ICON: Record<Priority, string> = { 5: "🔴", 3: "🟠", 1: "🔵", 0: "⚪" };
@@ -61,6 +64,56 @@ export function taskMenu(task: Task, onSelect: (id: string | null) => void): Men
     { label: "Duplicate", icon: "⧉", onClick: () => onSelect(duplicateTask(task).id) },
     "sep",
     { label: "Delete", icon: "🗑", danger: true, onClick: () => deleteTask(task) },
+  ];
+}
+
+/** The menu for several tasks picked with Shift- or Cmd-click. Each action has one Undo. */
+export function tasksMenu(tasks: Task[]): MenuItem[] {
+  const n = tasks.length;
+  const all = (label: string, fn: (t: Task) => void) => () => { batch(label, () => tasks.forEach(fn)); clearPicked(); };
+  const today = startOfDay(new Date());
+  const nextMonday = addDays(today, ((8 - today.getDay()) % 7) || 7);
+  const lists = [{ id: INBOX_ID, name: "📥 Inbox" }, ...allLists().filter((l) => !l.hidden && !l.archived)];
+  const open = tasks.filter((t) => t.status === "open");
+  const addTag = (tag: string) => all(`Tagged ${n} tasks #${tag}`, (t) => { if (!t.tags.includes(tag)) changeTask(t, { tags: [...t.tags, tag] }, ""); });
+  return [
+    { label: "Today", icon: "☀", onClick: all(`Moved ${n} tasks to today`, (t) => setTaskDay(t, today, "")) },
+    { label: "Tomorrow", icon: "→", onClick: all(`Moved ${n} tasks to tomorrow`, (t) => setTaskDay(t, addDays(today, 1), "")) },
+    { label: "Next week", icon: "7", onClick: all(`Moved ${n} tasks to next week`, (t) => setTaskDay(t, nextMonday, "")) },
+    { label: "Remove date", icon: "∅", onClick: all(`Removed ${n} dates`, (t) => setTaskDay(t, null, "")) },
+    {
+      label: "Priority",
+      icon: "!",
+      items: ([5, 3, 1, 0] as Priority[]).map((p) => ({
+        label: PRIORITY_LABEL[p],
+        icon: PRIORITY_ICON[p],
+        onClick: all(`Priority: ${PRIORITY_LABEL[p]}`, (t) => changeTask(t, { priority: p }, "")),
+      })),
+    },
+    {
+      label: "Move to",
+      icon: "☰",
+      items: lists.map((l) => {
+        const [icon, name] = splitEmoji(l.name, "☰");
+        return { label: name, icon, onClick: all(`Moved ${n} tasks to ${name}`, (t) => changeTask(t, { listId: l.id, sectionId: null }, "")) };
+      }),
+    },
+    {
+      label: "Add tag",
+      icon: "#",
+      items: [
+        ...allTags().map((tag) => ({ label: tag, icon: "#", onClick: addTag(tag) })),
+        ...(allTags().length ? ["sep" as const] : []),
+        { label: "New tag…", icon: "＋", onClick: () => { const v = prompt(`Tag for ${n} tasks`); const tag = v?.trim().replace(/^#/, "").replace(/\s+/g, "-"); if (tag) addTag(tag)(); } },
+      ],
+    },
+    "sep",
+    ...(open.length ? [
+      { label: "Complete", icon: "✓", onClick: () => { batch(`Completed ${open.length} tasks`, () => open.forEach(toggleComplete)); clearPicked(); } },
+      { label: "Won't do", icon: "✕", onClick: () => { batch(`Marked ${open.length} won't do`, () => open.forEach(setWontDo)); clearPicked(); } },
+    ] : []),
+    "sep",
+    { label: `Delete ${n} tasks`, icon: "🗑", danger: true, onClick: all(`Deleted ${n} tasks`, deleteTask) },
   ];
 }
 
