@@ -11,6 +11,7 @@ A personal, self-hosted task app modelled on TickTick, with Notion-style notes a
 - Undo for complete and delete, search, tags in the sidebar
 - Works offline and syncs between devices through your server
 - Installable as an app from the browser (PWA), phone-friendly layout
+- Reminder notifications on your phone or computer through web push: set reminders on a task, then turn notifications on in **Settings** on each device (needs https, which Tailscale Serve gives you)
 - Feedback button (or press `F`) that files a GitHub issue in this repo
 - Nightly database backups, kept for 30 days
 

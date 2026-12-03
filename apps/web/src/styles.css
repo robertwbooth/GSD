@@ -331,3 +331,11 @@ a.page-row { color: var(--text); text-decoration: none; }
 .picked-bar.side { margin: 4px 8px 6px; padding: 6px 8px; gap: 8px; }
 .nav-hint { font-size: 12px; margin: 4px 12px 8px 36px; line-height: 1.4; }
 .select-btn[aria-pressed="true"], .nav-heading .icon-btn[aria-pressed="true"] { color: var(--accent); }
+
+/* Settings */
+.settings-card { padding: 4px 0 16px; }
+.settings-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.settings-on { color: var(--accent, #4772fa); font-weight: 600; }
+.reminders-row { gap: 6px; flex-wrap: wrap; align-items: center; }
+.reminders-row .field-label { color: var(--muted); font-size: 13px; }
+.reminders-row select { border: 1px solid var(--border, #ddd); border-radius: 6px; padding: 2px 6px; background: transparent; }

@@ -7,6 +7,7 @@ export type View =
   | { kind: "search"; q: string }
   | { kind: "feedback" }
   | { kind: "import" }
+  | { kind: "settings" }
   | { kind: "notes"; id: string | null };
 
 const SMART = new Set(["today", "tomorrow", "next7", "inbox", "all", "completed", "wontdo", "trash"]);
@@ -19,6 +20,7 @@ export function parseHash(hash: string): View {
   if (a === "search") return { kind: "search", q: b ?? "" };
   if (a === "feedback") return { kind: "feedback" };
   if (a === "import") return { kind: "import" };
+  if (a === "settings") return { kind: "settings" };
   if (a === "notes") return { kind: "notes", id: null };
   if (a === "note" && b) return { kind: "notes", id: b };
   if (a && SMART.has(a)) return { kind: "smart", id: a as never };
@@ -33,6 +35,7 @@ export function viewHash(v: View): string {
     case "search": return `#/search/${encodeURIComponent(v.q)}`;
     case "feedback": return "#/feedback";
     case "import": return "#/import";
+    case "settings": return "#/settings";
     case "notes": return v.id ? `#/note/${encodeURIComponent(v.id)}` : "#/notes";
   }
 }
@@ -56,6 +59,7 @@ export function describeView(v: View, listName: (id: string) => string | undefin
     case "search": return `Search: ${v.q}`;
     case "feedback": return "Feedback";
     case "import": return "Import";
+    case "settings": return "Settings";
     case "notes": return "Notes";
   }
 }

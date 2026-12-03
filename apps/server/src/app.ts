@@ -7,6 +7,7 @@ import { openDb } from "./db.js";
 import { createIssue, type GitHubConfig } from "./github.js";
 import { backupNow } from "./backup.js";
 import { createTickTickSync, type TickTickConfig } from "./ticktick.js";
+import { createPush, isSubscription, type PushSender } from "./push.js";
 
 export interface AppOptions {
   dbPath: string;
@@ -22,6 +23,10 @@ export interface AppOptions {
   ticktick?: TickTickConfig | null;
   /** How often to sync with TickTick. Default 15 minutes. */
   ticktickIntervalMs?: number;
+  /** Sends a web push message; tests pass a fake. */
+  pushSender?: PushSender;
+  /** How often to look for reminders that are due. Default 1 minute. */
+  pushIntervalMs?: number;
 }
 
 const ENTITY_TYPES = new Set(["task", "list", "section", "folder", "filter", "page"]);
@@ -270,6 +275,38 @@ export async function buildApp(opts: AppOptions) {
   app.post("/api/ticktick/disconnect", { preHandler: requireAuth }, async () => {
     ticktick.disconnect();
     return { ok: true };
+  });
+
+  // --- Reminder notifications (web push) -------------------------------------
+  const push = createPush(db, opts.pushSender);
+  const runPush = () => push.check().catch((e) => app.log.warn({ err: (e as Error).message }, "reminder check failed"));
+  const pushTimer = setInterval(runPush, opts.pushIntervalMs ?? 60_000);
+  pushTimer.unref();
+  app.addHook("onClose", async () => clearInterval(pushTimer));
+
+  app.get("/api/push", { preHandler: requireAuth }, async () => ({ publicKey: push.publicKey(), devices: push.subscriptions().length }));
+
+  app.post("/api/push/subscribe", { preHandler: requireAuth }, async (req, reply) => {
+    const body = (req.body ?? {}) as { subscription?: unknown; device?: unknown };
+    if (!isSubscription(body.subscription)) return reply.code(400).send({ error: "That isn't a push subscription." });
+    push.subscribe(body.subscription, String(body.device ?? "Browser"), originOf(req));
+    return { ok: true };
+  });
+
+  app.post("/api/push/unsubscribe", { preHandler: requireAuth }, async (req) => {
+    const endpoint = (req.body as { endpoint?: unknown } | undefined)?.endpoint;
+    if (typeof endpoint === "string") push.unsubscribe(endpoint);
+    return { ok: true };
+  });
+
+  app.post("/api/push/test", { preHandler: requireAuth }, async (req, reply) => {
+    const endpoint = (req.body as { endpoint?: unknown } | undefined)?.endpoint;
+    const r = await push.sendAll(
+      { title: "GSD notifications are on", body: "Reminders on your tasks will show up here.", url: "/", tag: "gsd-test" },
+      typeof endpoint === "string" ? endpoint : undefined,
+    );
+    if (!r.sent) return reply.code(502).send({ error: r.failed ? `The notification couldn't be sent (${r.error}). Try turning notifications off and on again.` : "This device isn't subscribed." });
+    return r;
   });
 
   // --- Web app --------------------------------------------------------------
