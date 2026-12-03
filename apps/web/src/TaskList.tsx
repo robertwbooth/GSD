@@ -47,6 +47,7 @@ function tasksForView(view: View, tasks: Task[]): Task[] {
     }
     case "feedback":
     case "import":
+    case "settings":
     case "notes": return [];
   }
 }

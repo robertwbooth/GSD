@@ -240,6 +240,7 @@ export function Sidebar({ view, onNavigate }: { view: View; onNavigate: () => vo
         {BOTTOM_ITEMS.map((s) => link({ kind: "smart", id: s.id }, s.name, s.icon))}
         {link({ kind: "import" }, "Import", "⤓")}
         {link({ kind: "feedback" }, "Feedback", "💬")}
+        {link({ kind: "settings" }, "Settings", "⚙")}
       </div>
       <div className="sync-status">
         <button className="link-btn" onClick={() => void sync()} title="Sync now">{syncLabel}</button>
