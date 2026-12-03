@@ -31,7 +31,7 @@ import {
 } from "./actions";
 import { openContextMenu, openMenuAt } from "./ContextMenu";
 import { pageMenu, taskMenu, tasksMenu } from "./menus";
-import { clearPicked, getPicked, pickRange, setAnchor, togglePicked, usePicked } from "./selection";
+import { clearPicked, getPicked, pickRange, setAnchor, taskPicker, togglePicked, usePicked } from "./selection";
 import { describeView, type View } from "./view";
 import { useSyncState } from "./hooks";
 import { sync } from "./store";
@@ -97,6 +97,7 @@ export function TaskListView({
         <button className="icon-btn menu-btn" aria-label="Open menu" onClick={onOpenSidebar}>☰</button>
         <h1>{title}</h1>
         <SyncWarning />
+        {!readOnly && <SelectButton />}
         {list && (
           <div className="list-actions">
             <div className="segmented" role="group" aria-label="View">
@@ -247,7 +248,9 @@ export function TaskRow({
   const isPicked = picked.has(task.id);
 
   function click(e: React.MouseEvent<HTMLDivElement>) {
-    if (e.shiftKey) {
+    if (taskPicker.isSelecting()) {
+      togglePicked(task.id, null);
+    } else if (e.shiftKey) {
       window.getSelection()?.removeAllRanges();
       const pane = e.currentTarget.closest(".list-pane") ?? document;
       const ordered = [...pane.querySelectorAll<HTMLElement>("[data-task-id]")].map((el) => el.dataset.taskId!);
@@ -262,7 +265,7 @@ export function TaskRow({
 
   function contextMenu(e: React.MouseEvent) {
     const ids = getPicked();
-    if (ids.has(task.id) && ids.size > 1) {
+    if (ids.has(task.id) && (ids.size > 1 || taskPicker.isSelecting())) {
       const many = allTasks().filter((t) => ids.has(t.id));
       openContextMenu(e, tasksMenu(many), `${many.length} tasks`);
     } else openContextMenu(e, taskMenu(task, onSelect), task.title || "Untitled");
@@ -462,23 +465,34 @@ function SyncWarning() {
   );
 }
 
+/** Turns Select mode on: taps pick tasks instead of opening them (for phones, where there's no Shift). */
+function SelectButton() {
+  const selecting = taskPicker.useSelecting();
+  return (
+    <button className="icon-btn select-btn" aria-pressed={selecting} aria-label="Select tasks" title="Select several tasks" onClick={() => taskPicker.setSelecting(!selecting)}>
+      ☑
+    </button>
+  );
+}
+
 /** Shown while several tasks are picked: what's picked, and the same actions as right-click. */
 function PickedBar() {
   const picked = usePicked();
+  const selecting = taskPicker.useSelecting();
   useEffect(() => {
-    if (!picked.size) return;
+    if (!picked.size && !selecting) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") clearPicked(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [picked.size]);
-  if (picked.size < 2) return null;
+  }, [picked.size, selecting]);
+  if (picked.size < 2 && !selecting) return null;
   const tasks = allTasks().filter((t) => picked.has(t.id));
   return (
     <div className="picked-bar" role="toolbar" aria-label="Selected tasks">
       <strong>{tasks.length} selected</strong>
-      <button className="primary" onClick={(e) => openMenuAt(e.currentTarget, tasksMenu(tasks), `${tasks.length} tasks`)}>Actions</button>
-      <button className="link-btn" onClick={clearPicked}>Clear</button>
-      <span className="muted">Shift-click picks a range, ⌘/Ctrl-click one at a time.</span>
+      <button className="primary" disabled={!tasks.length} onClick={(e) => openMenuAt(e.currentTarget, tasksMenu(tasks), `${tasks.length} tasks`)}>Actions</button>
+      <button className="link-btn" onClick={clearPicked}>{selecting ? "Done" : "Clear"}</button>
+      <span className="muted picked-hint">{selecting ? "Tap tasks to pick them." : "Shift-click picks a range, ⌘/Ctrl-click one at a time."}</span>
     </div>
   );
 }
