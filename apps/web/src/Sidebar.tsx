@@ -56,7 +56,7 @@ export function Sidebar({ view, onNavigate }: { view: View; onNavigate: () => vo
   const pickedLists = listPicker.usePicked();
   const selectingLists = listPicker.useSelecting();
 
-  const active = (v: View) => viewHash(v) === viewHash(view) || (v.kind === "notes" && view.kind === "notes");
+  const active = (v: View) => viewHash(v) === viewHash(view) || (v.kind === "notes" && view.kind === "notes") || (v.kind === "packing" && view.kind === "packing");
   const link = (v: View, label: string, icon: string, count?: number, menu?: MenuItem[], extraClass = "", listId?: string) => (
     <a
       key={viewHash(v)}
@@ -155,6 +155,7 @@ export function Sidebar({ view, onNavigate }: { view: View; onNavigate: () => vo
       </div>
       <div className="nav-group">
         {link({ kind: "notes", id: null }, "Notes", "📝")}
+        {link({ kind: "packing", id: null }, "Packing", "🧳")}
       </div>
       <div className="nav-heading">
         <SectionToggle open={isOpen("section:lists")} onToggle={() => toggleSection("section:lists")}>Lists</SectionToggle>

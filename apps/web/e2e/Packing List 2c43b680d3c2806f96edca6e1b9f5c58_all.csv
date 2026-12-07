@@ -1,0 +1,7 @@
+Item,Category,Notes,Packed,Parent item,Priority,Purchase Needed,Quantity,Sub-item
+Passport,Documents,Keep in secure pocket,No,,High,No,1,
+Toiletry Kit,Toiletries,Need to buy toothpaste,No,,Medium,Yes,1,"Toothbrush (https://www.notion.so/Toothbrush-2c43b680d3c280aaa221f5bcbdd8fd35?pvs=21), Toothpaste (https://www.notion.so/Toothpaste-2c43b680d3c280bbb221f5bcbdd8fd35?pvs=21)"
+Laptop & Charger,Electronics,Don't forget the power adapter,Yes,,High,No,1,
+Toothbrush,Toiletries,,No,Toiletry Kit (https://www.notion.so/Toiletry-Kit-2c43b680d3c280468001fd6c857da9d9?pvs=21),,No,1,
+Toothpaste,Toiletries,,No,Toiletry Kit (https://www.notion.so/Toiletry-Kit-2c43b680d3c280468001fd6c857da9d9?pvs=21),Low,Yes,,
+Swim shorts,Beach,,No,,,No,2,

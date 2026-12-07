@@ -6,6 +6,7 @@ import { FeedbackDialog, FeedbackPage, flushFeedback } from "./Feedback";
 import { SettingsPage } from "./Settings";
 import { ImportPage } from "./Import";
 import { NotesView } from "./Notes";
+import { PackingView } from "./Packing";
 import { useStoreVersion } from "./hooks";
 import { Login } from "./Login";
 import { Sidebar } from "./Sidebar";
@@ -67,7 +68,7 @@ function Shell() {
   };
 
   return (
-    <div className={`shell${view.kind === "notes" ? " notes-mode" + (view.id ? " has-detail" : "") : selected ? " has-detail" : ""}${sidebarOpen ? " sidebar-open" : ""}`}>
+    <div className={`shell${view.kind === "notes" || view.kind === "packing" ? " notes-mode" + (view.id ? " has-detail" : "") : selected ? " has-detail" : ""}${sidebarOpen ? " sidebar-open" : ""}`}>
       <Sidebar view={view} onNavigate={() => setSidebarOpen(false)} />
       <div className="scrim" onClick={() => setSidebarOpen(false)} />
       {view.kind === "feedback" ? (
@@ -78,10 +79,12 @@ function Shell() {
         <SettingsPage onOpenSidebar={() => setSidebarOpen(true)} />
       ) : view.kind === "notes" ? (
         <NotesView id={view.id} onOpenSidebar={() => setSidebarOpen(true)} />
+      ) : view.kind === "packing" ? (
+        <PackingView id={view.id} onOpenSidebar={() => setSidebarOpen(true)} />
       ) : (
         <TaskListView view={view} selectedId={selected} onSelect={setSelected} onOpenSidebar={() => setSidebarOpen(true)} />
       )}
-      {selected && view.kind !== "notes" && <Detail id={selected} onClose={() => setSelected(null)} onSelect={setSelected} />}
+      {selected && view.kind !== "notes" && view.kind !== "packing" && <Detail id={selected} onClose={() => setSelected(null)} onSelect={setSelected} />}
       <button className="feedback-fab" aria-label="Send feedback" title="Send feedback (F)" onClick={() => setFeedbackOpen(true)}>💬</button>
       {feedbackOpen && (
         <FeedbackDialog context={context} onClose={() => setFeedbackOpen(false)} onDone={(msg) => setToast({ msg, undo: false })} />

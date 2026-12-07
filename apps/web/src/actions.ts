@@ -1,11 +1,16 @@
 import {
   completeTask,
+  copyPackList,
   createList,
   createTask,
   descendants,
   INBOX_ID,
+  newPackItem,
+  newPackList,
   parseQuickAdd,
   reopenTask,
+  type PackItem,
+  type PackList,
   type Task,
   type TaskList,
 } from "@gsd/core";
@@ -270,4 +275,90 @@ export function deletePage(id: string) {
   const ids = [id];
   for (let i = 0; i < ids.length; i++) for (const p of pages) if (p.parentId === ids[i] && !p.deleted) ids.push(p.id);
   for (const pid of ids) store.save("page", pid, { deleted: true });
+}
+
+// --- Packing lists ----------------------------------------------------------
+
+export function allPackLists() {
+  return store.all("packlist").filter((l) => !l.deleted).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+}
+
+export function allPackItems() {
+  return store.all("packitem").filter((i) => !i.deleted);
+}
+
+export function createPackList(name: string): string {
+  const list = newPackList(name);
+  store.save("packlist", list.id, list);
+  return list.id;
+}
+
+export function updatePackList(id: string, fields: Partial<PackList>) {
+  store.save("packlist", id, fields);
+}
+
+export function deletePackList(id: string) {
+  for (const i of allPackItems().filter((i) => i.listId === id)) store.save("packitem", i.id, { deleted: true });
+  store.save("packlist", id, { deleted: true });
+}
+
+export function addPackItem(listId: string, fields: Partial<PackItem> = {}): string {
+  const item = newPackItem(listId, fields);
+  store.save("packitem", item.id, item);
+  return item.id;
+}
+
+export function updatePackItem(id: string, fields: Partial<PackItem>) {
+  store.save("packitem", id, fields);
+}
+
+export function deletePackItem(id: string) {
+  for (const i of allPackItems().filter((i) => i.parentId === id)) store.save("packitem", i.id, { deleted: true });
+  store.save("packitem", id, { deleted: true });
+}
+
+export function duplicatePackItem(id: string): string | null {
+  const it = store.get("packitem", id);
+  if (!it) return null;
+  const { id: _old, ...rest } = it;
+  return addPackItem(it.listId, { ...rest, sortOrder: it.sortOrder + 0.5, sourceId: null, packed: false });
+}
+
+/** Untick every item, ready for the next trip. */
+export async function unpackAll(listId: string) {
+  const edits = allPackItems().filter((i) => i.listId === listId && i.packed).map((i) => ({ type: "packitem" as const, id: i.id, fields: { packed: false } }));
+  await store.saveMany(edits);
+}
+
+/** A fresh, unpacked copy of a list for a new trip. Returns the new list's id. */
+export async function copyPackListForTrip(listId: string, name: string): Promise<string | null> {
+  const list = store.get("packlist", listId);
+  if (!list) return null;
+  const copy = copyPackList(list, allPackItems(), name);
+  await store.saveMany([
+    { type: "packlist", id: copy.list.id, fields: copy.list },
+    ...copy.items.map((i) => ({ type: "packitem" as const, id: i.id, fields: i })),
+  ]);
+  return copy.list.id;
+}
+
+/** Rename a category on the list and on every item that uses it. */
+export async function renamePackCategory(listId: string, from: string, to: string) {
+  const list = store.get("packlist", listId);
+  if (!list || !to.trim() || from === to) return;
+  const name = to.trim();
+  const categories = list.categories.includes(name) ? list.categories.filter((c) => c !== from) : list.categories.map((c) => (c === from ? name : c));
+  await store.saveMany([
+    { type: "packlist", id: listId, fields: { categories } },
+    ...allPackItems().filter((i) => i.listId === listId && i.category === from).map((i) => ({ type: "packitem" as const, id: i.id, fields: { category: name } })),
+  ]);
+}
+
+export async function deletePackCategory(listId: string, name: string) {
+  const list = store.get("packlist", listId);
+  if (!list) return;
+  await store.saveMany([
+    { type: "packlist", id: listId, fields: { categories: list.categories.filter((c) => c !== name) } },
+    ...allPackItems().filter((i) => i.listId === listId && i.category === name).map((i) => ({ type: "packitem" as const, id: i.id, fields: { category: null } })),
+  ]);
 }
