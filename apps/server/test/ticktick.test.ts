@@ -248,11 +248,13 @@ describe("TickTick live sync", () => {
             imported("1", "Write report", { dueDate: "2026-12-07T08:00:00.000Z", repeat: { rrule: "FREQ=WEEKLY" } }),
             imported("3", "Call Sam"),
             imported("5", "Already done here", { status: "completed", completedAt: "2026-11-28T10:00:00.000Z" }),
+            imported("6", "Old errand"),
           ].map((t) => makeChange("task", t.id, t, device.tick())),
           // The first version: copies of every open TickTick task, then the backup tasks marked done.
           ...[copy("64aa01", "Write report"), copy("64aa03", "Call Sam"), copy("64aa05", "Already done here")].map((t) => makeChange("task", t.id, t, oldSync.tick())),
           makeChange("task", "tt-1", { status: "completed", completedAt: "2026-11-30T17:52:00.000Z" }, oldSync.tick()),
           makeChange("task", "tt-3", { status: "completed", completedAt: "2026-11-30T17:52:00.000Z" }, oldSync.tick()),
+          makeChange("task", "tt-6", { status: "completed", completedAt: "2026-11-30T17:52:00.000Z" }, oldSync.tick()),
           // Rob then ticked the copy of "Call Sam" in GSD.
           makeChange("task", "tt-64aa03", { status: "completed", completedAt: "2026-11-30T18:30:00.000Z" }, new HybridClock("browser", () => 3000).tick()),
         ],
@@ -267,7 +269,7 @@ describe("TickTick live sync", () => {
       status = (await app.inject({ method: "GET", url: "/api/ticktick", headers })).json();
     }
     expect(status.lastError).toBeNull();
-    expect(status.lastResult).toMatchObject({ reopened: 1, linked: 2, created: 2, completedHere: 0 }); // created: Garden and Inbox tasks;
+    expect(status.lastResult).toMatchObject({ reopened: 2, linked: 2, created: 2, completedHere: 1 }); // created: Garden and Inbox tasks;
     const data = await pull();
     // Reopened, matched, and its later GSD date kept rather than TickTick's overdue one.
     expect(data.get("task:tt-1")).toMatchObject({ status: "open", completedAt: null, sourceId: "ticktick:64aa01", dueDate: "2026-12-07T08:00:00.000Z" });
@@ -279,6 +281,10 @@ describe("TickTick live sync", () => {
     expect(data.get("task:tt-5")).toMatchObject({ status: "completed", sourceId: "ticktick:64aa05" });
     expect(data.get("task:tt-64aa05")).toMatchObject({ deleted: true });
     expect(tt.state.completed).toEqual([]);
+
+    // "Old errand" was closed by the first version too, but it really is done in TickTick: the repair
+    // reopened it, and as nothing matches it, the same sync puts it back to done.
+    expect(data.get("task:tt-6")).toMatchObject({ status: "completed" });
 
     // The repair runs once.
     expect((await app.inject({ method: "POST", url: "/api/ticktick/sync", headers })).json()).not.toHaveProperty("reopened");

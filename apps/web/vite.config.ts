@@ -16,7 +16,7 @@ export default defineConfig({
         display: "standalone",
         icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" }],
       },
-      workbox: { navigateFallbackDenylist: [/^\/api\//], globPatterns: ["**/*.{js,css,html,svg}"] },
+      workbox: { navigateFallbackDenylist: [/^\/api\//], globPatterns: ["**/*.{js,css,html,svg}"], importScripts: ["push-sw.js"] },
     }),
   ],
   build: { target: "es2022" },

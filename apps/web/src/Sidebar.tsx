@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { INBOX_ID, smartListTasks, listTasks, tagTasks, type Task, type TaskList } from "@gsd/core";
 import { addList, allFolders, allLists, allTags, allTasks, deleteList, hiddenListIds, updateList } from "./actions";
-import { openContextMenu, type MenuItem } from "./ContextMenu";
+import { openContextMenu, openMenuAt, type MenuItem } from "./ContextMenu";
+import { listPicker } from "./selection";
 import { COLLAPSED, HIDDEN_TAGS, toggleInSet, usePrefSet } from "./prefs";
 import { logout, pendingChanges, sync } from "./store";
 import { useSyncState } from "./hooks";
@@ -52,15 +53,38 @@ export function Sidebar({ view, onNavigate }: { view: View; onNavigate: () => vo
   const [name, setName] = useState("");
   const [search, setSearch] = useState("");
   const state = useSyncState();
+  const pickedLists = listPicker.usePicked();
+  const selectingLists = listPicker.useSelecting();
 
   const active = (v: View) => viewHash(v) === viewHash(view) || (v.kind === "notes" && view.kind === "notes") || (v.kind === "packing" && view.kind === "packing");
-  const link = (v: View, label: string, icon: string, count?: number, menu?: MenuItem[], extraClass = "") => (
+  const link = (v: View, label: string, icon: string, count?: number, menu?: MenuItem[], extraClass = "", listId?: string) => (
     <a
       key={viewHash(v)}
       href={viewHash(v)}
-      className={`nav-item${active(v) ? " active" : ""}${extraClass}`}
-      onClick={onNavigate}
-      onContextMenu={menu ? (e) => openContextMenu(e, menu, label) : undefined}
+      className={`nav-item${active(v) ? " active" : ""}${listId && pickedLists.has(listId) ? " picked" : ""}${extraClass}`}
+      data-list-id={listId}
+      aria-selected={listId ? pickedLists.has(listId) : undefined}
+      onMouseDown={listId ? (e) => { if (e.shiftKey || e.metaKey || e.ctrlKey) e.preventDefault(); } : undefined}
+      onClick={(e) => {
+        if (listId && (e.shiftKey || e.metaKey || e.ctrlKey || listPicker.isSelecting())) {
+          e.preventDefault();
+          const current = view.kind === "list" ? view.id : null;
+          if (e.shiftKey && !listPicker.isSelecting()) {
+            const nav = e.currentTarget.closest("nav") ?? document;
+            listPicker.range(listId, [...nav.querySelectorAll<HTMLElement>("[data-list-id]")].map((el) => el.dataset.listId!), current);
+          } else listPicker.toggle(listId, current);
+          return;
+        }
+        if (listId) listPicker.setAnchor(listId);
+        onNavigate();
+      }}
+      onContextMenu={(e) => {
+        const ids = listPicker.get();
+        if (listId && ids.has(listId) && (ids.size > 1 || listPicker.isSelecting())) {
+          const picked = allLists().filter((l) => ids.has(l.id));
+          openContextMenu(e, listsMenu(picked), `${picked.length} lists`);
+        } else if (menu) openContextMenu(e, menu, label);
+      }}
     >
       <span className="nav-icon" aria-hidden>{icon}</span>
       <span className="nav-label">{label}</span>
@@ -99,7 +123,7 @@ export function Sidebar({ view, onNavigate }: { view: View; onNavigate: () => vo
       "sep",
       { label: "Delete list", icon: "🗑", danger: true, onClick: () => { if (confirm(`Delete "${l.name}" and its tasks? They go to Trash.`)) { deleteList(l); if (active({ kind: "list", id: l.id })) location.hash = "#/inbox"; } } },
     ];
-    return link({ kind: "list", id: l.id }, label, icon, l.archived ? undefined : topLevelCount(listTasks(l.id, tasks)), menu, l.hidden || l.archived ? " hidden-item" : "");
+    return link({ kind: "list", id: l.id }, label, icon, l.archived ? undefined : topLevelCount(listTasks(l.id, tasks)), menu, l.hidden || l.archived ? " hidden-item" : "", l.id);
   }
 
   function tagLink(t: string, isHidden: boolean) {
@@ -135,9 +159,17 @@ export function Sidebar({ view, onNavigate }: { view: View; onNavigate: () => vo
       </div>
       <div className="nav-heading">
         <SectionToggle open={isOpen("section:lists")} onToggle={() => toggleSection("section:lists")}>Lists</SectionToggle>
+        <button className="icon-btn" aria-label="Select lists" aria-pressed={selectingLists} title="Select several lists" onClick={() => { if (!isOpen("section:lists")) toggleSection("section:lists"); listPicker.setSelecting(!selectingLists); }}>☑</button>
         <button className="icon-btn" aria-label="Add list" onClick={() => { if (!isOpen("section:lists")) toggleSection("section:lists"); setAdding(true); }}>+</button>
       </div>
       {isOpen("section:lists") && <div className="nav-group">
+        {(selectingLists || pickedLists.size > 1) && (
+          <div className="picked-bar side" role="toolbar" aria-label="Selected lists">
+            <strong>{pickedLists.size} lists</strong>
+            <button className="primary" disabled={!pickedLists.size} onClick={(e) => { const picked = allLists().filter((l) => pickedLists.has(l.id)); openMenuAt(e.currentTarget, listsMenu(picked), `${picked.length} lists`); }}>Actions</button>
+            <button className="link-btn" onClick={() => listPicker.clear()}>{selectingLists ? "Done" : "Clear"}</button>
+          </div>
+        )}
         {folders.map((f) => {
           const inFolder = lists.filter((l) => l.folderId === f.id);
           if (!inFolder.length) return null;
@@ -168,16 +200,20 @@ export function Sidebar({ view, onNavigate }: { view: View; onNavigate: () => vo
             {isOpen("section:hidden-lists", false) && <div className="folder-lists">{hiddenLists.map(listLink)}</div>}
           </div>
         )}
-        {archivedLists.length > 0 && (
-          <div className="folder">
-            <button className="nav-item folder-head" aria-expanded={isOpen("section:archived-lists", false)} onClick={() => toggleSection("section:archived-lists", false)}>
-              <span className="nav-icon" aria-hidden>{isOpen("section:archived-lists", false) ? "▾" : "▸"}</span>
-              <span className="nav-label">Archived lists</span>
-              <span className="nav-count">{archivedLists.length}</span>
-            </button>
-            {isOpen("section:archived-lists", false) && <div className="folder-lists">{archivedLists.map(listLink)}</div>}
-          </div>
-        )}
+        <div className="folder">
+          <button className="nav-item folder-head" aria-expanded={isOpen("section:archived-lists", false)} onClick={() => toggleSection("section:archived-lists", false)}>
+            <span className="nav-icon" aria-hidden>{isOpen("section:archived-lists", false) ? "▾" : "▸"}</span>
+            <span className="nav-label">Archived lists</span>
+            {archivedLists.length > 0 && <span className="nav-count">{archivedLists.length}</span>}
+          </button>
+          {isOpen("section:archived-lists", false) && (
+            <div className="folder-lists">
+              {archivedLists.length
+                ? archivedLists.map(listLink)
+                : <p className="muted nav-hint">None yet. Right-click a list (or long-press on a phone) and choose Archive list. Archived lists drop out of Today, Next 7 Days and All.</p>}
+            </div>
+          )}
+        </div>
       </div>}
       {tagsAll.length > 0 && (
         <>
@@ -205,6 +241,7 @@ export function Sidebar({ view, onNavigate }: { view: View; onNavigate: () => vo
         {BOTTOM_ITEMS.map((s) => link({ kind: "smart", id: s.id }, s.name, s.icon))}
         {link({ kind: "import" }, "Import", "⤓")}
         {link({ kind: "feedback" }, "Feedback", "💬")}
+        {link({ kind: "settings" }, "Settings", "⚙")}
       </div>
       <div className="sync-status">
         <button className="link-btn" onClick={() => void sync()} title="Sync now">{syncLabel}</button>
@@ -212,6 +249,29 @@ export function Sidebar({ view, onNavigate }: { view: View; onNavigate: () => vo
       </div>
     </nav>
   );
+}
+
+/** The menu for several lists picked with Shift- or Cmd-click, or in Select mode. */
+function listsMenu(lists: TaskList[]): MenuItem[] {
+  const n = lists.length;
+  const each = (fields: Partial<TaskList>) => () => { for (const l of lists) updateList(l.id, fields); listPicker.clear(); };
+  return [
+    ...(lists.some((l) => !l.archived) ? [{ label: `Archive ${n} lists`, icon: "🗄", onClick: each({ archived: true }) }] : []),
+    ...(lists.some((l) => l.archived) ? [{ label: "Unarchive", icon: "📤", onClick: each({ archived: false }) }] : []),
+    ...(lists.some((l) => !l.hidden) ? [{ label: "Hide", icon: "🙈", onClick: each({ hidden: true }) }] : []),
+    ...(lists.some((l) => l.hidden) ? [{ label: "Show", icon: "👁", onClick: each({ hidden: false }) }] : []),
+    "sep",
+    {
+      label: `Delete ${n} lists`,
+      icon: "🗑",
+      danger: true,
+      onClick: () => {
+        if (!confirm(`Delete ${n} lists and their tasks? They go to Trash.`)) return;
+        for (const l of lists) deleteList(l);
+        listPicker.clear();
+      },
+    },
+  ];
 }
 
 function SectionToggle({ open, onToggle, children }: { open: boolean; onToggle: () => void; children: ReactNode }) {

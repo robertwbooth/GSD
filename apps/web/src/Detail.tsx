@@ -39,6 +39,33 @@ const toTimeInput = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 const WEEKDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
+/** Reminder choices, in minutes before the due time (negative: after the start of an all-day due date). */
+function reminderPresets(allDay: boolean): { label: string; minutes: number }[] {
+  return allDay
+    ? [
+        { label: "On the day, 9 AM", minutes: -540 },
+        { label: "Day before, 9 AM", minutes: 900 },
+        { label: "2 days before, 9 AM", minutes: 2340 },
+        { label: "1 week before, 9 AM", minutes: 9540 },
+      ]
+    : [
+        { label: "At the time", minutes: 0 },
+        { label: "5 minutes before", minutes: 5 },
+        { label: "15 minutes before", minutes: 15 },
+        { label: "30 minutes before", minutes: 30 },
+        { label: "1 hour before", minutes: 60 },
+        { label: "1 day before", minutes: 1440 },
+      ];
+}
+
+function describeReminder(m: number, allDay: boolean): string {
+  const preset = reminderPresets(allDay).find((p) => p.minutes === m);
+  if (preset) return preset.label;
+  const abs = Math.abs(m);
+  const amount = abs % 1440 === 0 ? `${abs / 1440} day${abs === 1440 ? "" : "s"}` : abs % 60 === 0 ? `${abs / 60} hour${abs === 60 ? "" : "s"}` : `${abs} minutes`;
+  return m > 0 ? `${amount} before` : m < 0 ? `${amount} after` : "At the time";
+}
+
 function repeatPresets(due: Date | null): { label: string; rrule: string }[] {
   const wd = WEEKDAY[(due ?? new Date()).getDay()];
   return [
@@ -152,6 +179,29 @@ function DetailInner({ task, onClose, onSelect }: { task: Task; onClose: () => v
           </label>
         )}
       </div>
+
+      {due && (
+        <div className="detail-row reminders-row">
+          <span className="field-label">Remind</span>
+          {task.reminders.map((m) => (
+            <span key={m} className="tag removable">
+              {describeReminder(m, task.allDay)}
+              <button aria-label={`Remove reminder ${describeReminder(m, task.allDay)}`} onClick={() => updateTask(task.id, { reminders: task.reminders.filter((x) => x !== m) })}>×</button>
+            </span>
+          ))}
+          <select
+            aria-label="Add reminder"
+            value=""
+            onChange={(e) => {
+              const m = Number(e.target.value);
+              if (e.target.value && !task.reminders.includes(m)) updateTask(task.id, { reminders: [...task.reminders, m].sort((a, b) => a - b) });
+            }}
+          >
+            <option value="">{task.reminders.length ? "Add another…" : "Add reminder…"}</option>
+            {reminderPresets(task.allDay).filter((p) => !task.reminders.includes(p.minutes)).map((p) => <option key={p.minutes} value={p.minutes}>{p.label}</option>)}
+          </select>
+        </div>
+      )}
 
       <div className="detail-row tags-row">
         {task.tags.map((t) => (

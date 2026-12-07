@@ -3,6 +3,7 @@ import { onUndoChange, undo, allLists } from "./actions";
 import { ContextMenuHost } from "./ContextMenu";
 import { Detail } from "./Detail";
 import { FeedbackDialog, FeedbackPage, flushFeedback } from "./Feedback";
+import { SettingsPage } from "./Settings";
 import { ImportPage } from "./Import";
 import { NotesView } from "./Notes";
 import { PackingView } from "./Packing";
@@ -74,6 +75,8 @@ function Shell() {
         <FeedbackPage context={context} onOpenSidebar={() => setSidebarOpen(true)} />
       ) : view.kind === "import" ? (
         <ImportPage onOpenSidebar={() => setSidebarOpen(true)} />
+      ) : view.kind === "settings" ? (
+        <SettingsPage onOpenSidebar={() => setSidebarOpen(true)} />
       ) : view.kind === "notes" ? (
         <NotesView id={view.id} onOpenSidebar={() => setSidebarOpen(true)} />
       ) : view.kind === "packing" ? (
