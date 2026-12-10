@@ -23,6 +23,8 @@ interface Meta {
   token: string | null;
   cursor: number;
   device: string;
+  /** Server address, for the Android app (the web app talks to the server it was loaded from). */
+  server?: string;
 }
 
 const DB_NAME = "gsd";
@@ -138,7 +140,7 @@ export async function saveMany(edits: { type: EntityType; id: string; fields: ob
 // --- Server -----------------------------------------------------------------
 
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch((meta.server ?? "") + path, {
     ...init,
     headers: {
       ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
@@ -163,7 +165,23 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export { api as request };
 
-export async function login(password: string): Promise<void> {
+export const getServer = () => meta.server ?? "";
+
+/** Turn what someone typed ("ghost.tailnet.ts.net", "https://x/") into a base URL. */
+export function normaliseServer(input: string): string {
+  let s = input.trim().replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(s)) s = `https://${s}`;
+  return new URL(s).origin;
+}
+
+export async function login(password: string, server?: string): Promise<void> {
+  if (server !== undefined) {
+    const base = normaliseServer(server);
+    if (base !== meta.server) meta = { ...meta, server: base };
+    // Make sure it's really GSD before sending the password there.
+    const health = await fetch(`${base}/api/health`).then((r) => r.json() as Promise<{ ok?: boolean }>).catch(() => null);
+    if (!health?.ok) throw new Error(`Can't reach GSD at ${base}. Check the address, and that Tailscale is on.`);
+  }
   const device = navigator.userAgent.includes("Android")
     ? "Android"
     : navigator.userAgent.includes("Mac")

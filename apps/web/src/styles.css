@@ -424,3 +424,56 @@ select.tag-pill.c-none { color: var(--muted); }
   .pack-board { flex-direction: column; overflow-x: visible; }
   .pack-board .column { width: 100%; max-height: none; }
 }
+
+/* Android app: Material 3 look (applies only inside the app, via the native-android class) */
+.native-android {
+  --md-primary: #4772fa;
+  --md-on-primary: #ffffff;
+  --md-primary-container: #dde3ff;
+  --md-surface-container: #f3f4fa;
+  --bg-active: var(--md-primary-container);
+  --bg-hover: var(--md-surface-container);
+}
+@media (prefers-color-scheme: dark) {
+  .native-android { --md-primary-container: #2c3a6b; --md-surface-container: #26272c; }
+}
+.native-android body { font-family: Roboto, "Google Sans", system-ui, sans-serif; font-size: 15px; }
+.native-android, .native-android * { -webkit-tap-highlight-color: transparent; }
+/* Top app bar */
+.native-android .list-header {
+  background: var(--md-primary); color: var(--md-on-primary); padding: 10px 8px 10px 4px; min-height: 64px; gap: 4px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2); position: relative; z-index: 2;
+}
+.native-android .list-header h1 { font-size: 22px; font-weight: 400; }
+.native-android .list-header .icon-btn, .native-android .list-header .link-btn, .native-android .list-header select { color: var(--md-on-primary); }
+.native-android .list-header .icon-btn { width: 48px; height: 48px; border-radius: 50%; font-size: 20px; }
+.native-android .list-header .segmented { border-color: rgb(255 255 255 / 0.5); }
+.native-android .list-header .segmented button { color: rgb(255 255 255 / 0.8); }
+.native-android .list-header .segmented button[aria-pressed="true"] { background: rgb(255 255 255 / 0.2); color: #fff; }
+/* Quick add as a filled text field */
+.native-android .quick-add { padding: 12px 16px 8px; }
+.native-android .quick-add input { border-radius: 28px; padding: 14px 20px; background: var(--md-surface-container); font-size: 16px; }
+/* List rows: 56dp, no dividers, round ripples */
+.native-android .task-row { min-height: 56px; padding: 8px 16px; border-bottom: 0; border-radius: 16px; gap: 14px; }
+.native-android .task-row:active { background: var(--md-primary-container); }
+.native-android .check { width: 22px; height: 22px; border-radius: 6px; }
+.native-android .check:checked::after { font-size: 14px; }
+.native-android .group-title { text-transform: none; font-size: 14px; color: var(--md-primary); padding: 12px 16px 4px; }
+/* Navigation drawer */
+.native-android .sidebar { border-radius: 0 16px 16px 0; padding-top: 12px; }
+.native-android .nav-item { min-height: 52px; border-radius: 26px; padding: 0 16px; margin: 0 8px; font-size: 15px; }
+.native-android .nav-item.active { background: var(--md-primary-container); font-weight: 600; }
+/* Buttons, cards, menus, snackbars */
+.native-android .primary { border-radius: 20px; padding: 10px 24px; min-height: 40px; font-weight: 500; }
+.native-android .menu, .native-android .context-menu { border-radius: 12px; border: 0; }
+.native-android .menu button, .native-android .context-menu button { min-height: 48px; padding: 12px 16px; }
+.native-android .toast { border-radius: 8px; left: 16px; right: 16px; transform: none; bottom: 24px; }
+.native-android .feedback-fab {
+  width: 56px; height: 56px; border-radius: 16px; background: var(--md-primary-container); color: var(--text);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.25); bottom: 24px; right: 16px;
+}
+/* Task details as a full-screen page with its own app bar */
+.native-android .detail-top { min-height: 56px; }
+.native-android .detail-title { font-size: 22px; }
+.native-android .login-card { border-radius: 28px; }
+.native-android .login-card input { border-radius: 4px 4px 0 0; border: 0; border-bottom: 2px solid var(--md-primary); background: var(--md-surface-container); padding: 14px 12px; }

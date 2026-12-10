@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GSD</string>
+    <string name="title_activity_main">GSD</string>
+    <string name="package_name">app.gsd.tasks</string>
+    <string name="custom_url_scheme">app.gsd.tasks</string>
+</resources>

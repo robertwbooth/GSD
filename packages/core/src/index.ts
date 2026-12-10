@@ -12,3 +12,4 @@ export * from "./import/notes.js";
 export * from "./import/ticktick-api.js";
 export * from "./packing.js";
 export * from "./import/packing.js";
+export * from "./reminders.js";
