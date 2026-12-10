@@ -7,7 +7,7 @@ import "./styles.css";
 
 await init();
 // The Android app ships its files inside the app, so it has no use for the offline service worker.
-if (!isNative) void import("virtual:pwa-register").then(({ registerSW }) => registerSW({ immediate: true }));
+if (!isNative && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
 else void startNative().catch((e) => console.error("native start", e));
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
