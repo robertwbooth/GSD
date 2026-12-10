@@ -67,6 +67,22 @@ export async function buildApp(opts: AppOptions) {
   });
   app.addHook("onClose", async () => db.close());
 
+  // The Android app runs from its own origin (https://localhost) and signs in with a bearer
+  // token, never a cookie, so it is safe to let that origin read API responses.
+  const APP_ORIGINS = new Set(["https://localhost", "http://localhost", "capacitor://localhost"]);
+  app.addHook("onRequest", async (req, reply) => {
+    const origin = req.headers.origin;
+    if (!origin || !APP_ORIGINS.has(origin) || !req.url.startsWith("/api/")) return;
+    reply.header("access-control-allow-origin", origin);
+    reply.header("vary", "Origin");
+    if (req.method === "OPTIONS") {
+      reply.header("access-control-allow-methods", "GET, POST, PUT, DELETE");
+      reply.header("access-control-allow-headers", "authorization, content-type");
+      reply.header("access-control-max-age", "86400");
+      return reply.code(204).send();
+    }
+  });
+
   if (opts.backupDir) {
     const dir = opts.backupDir;
     const run = () => backupNow(db, dir).catch((e) => app.log.error(e, "backup failed"));

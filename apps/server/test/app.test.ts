@@ -119,3 +119,18 @@ describe("feedback", () => {
     expect(list.items[0]).toMatchObject({ status: "filed", issueNumber: 9 });
   });
 });
+
+describe("Android app access", () => {
+  it("lets the app's own origin call the API, and no other site", async () => {
+    const headers = await setup();
+    const pre = await app.inject({ method: "OPTIONS", url: "/api/sync", headers: { origin: "https://localhost", "access-control-request-method": "POST" } });
+    expect(pre.statusCode).toBe(204);
+    expect(pre.headers["access-control-allow-origin"]).toBe("https://localhost");
+    expect(pre.headers["access-control-allow-headers"]).toContain("authorization");
+    const get = await app.inject({ method: "GET", url: "/api/sync", headers: { ...headers, origin: "https://localhost" } });
+    expect(get.statusCode).toBe(200);
+    expect(get.headers["access-control-allow-origin"]).toBe("https://localhost");
+    const other = await app.inject({ method: "GET", url: "/api/sync", headers: { ...headers, origin: "https://evil.example" } });
+    expect(other.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+});

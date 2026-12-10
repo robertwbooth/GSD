@@ -61,6 +61,26 @@ No router ports need opening.
 
 HTTPS is needed for installing the app and for offline mode, so use the Tailscale address on every device, even at home.
 
+## Android app
+
+There's also a native Android app with a Material look that schedules task reminders on the phone itself, so they go off on time even with no signal.
+
+- **Install:** open the repository's [Android app release](../../releases/tag/android) on your phone and tap `GSD.apk`. Allow installs from your browser when Android asks. Later versions install over the top.
+- **Sign in:** enter your server's Tailscale address (for example `your-server.your-tailnet.ts.net`) and your password. Tailscale needs to be on.
+- **Reminders:** go to Settings → Turn on notifications.
+
+GitHub builds the app on every change to `main`. Release builds need a signing key, kept in two repository secrets so every version installs as an update:
+
+```sh
+keytool -genkeypair -keystore gsd.keystore -alias gsd -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=GSD"
+base64 -i gsd.keystore | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD   # the password you chose above
+```
+
+Keep `gsd.keystore` and its password somewhere safe: a new key means uninstalling the app before the next update. Without the secrets, GitHub still builds a debug APK for each change (under the workflow run's artifacts), but doesn't publish it.
+
+To build locally: `cd apps/web && npm run build && npx cap sync android && npx cap open android`.
+
 ## Develop
 
 ```sh

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { disableNativeReminders, enableNativeReminders, isNative, nativeRemindersEnabled, notificationPermission, sendTestNotification } from "./native";
 import { request } from "./store";
 
 type State =
@@ -31,8 +32,53 @@ async function registration(): Promise<ServiceWorkerRegistration | null> {
   ]);
 }
 
+/** In the Android app, reminders are alarms the phone schedules itself from synced tasks. */
+function NativeNotifications() {
+  const [state, setState] = useState<"loading" | "on" | "off" | "blocked">("loading");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function load() {
+    const p = await notificationPermission();
+    setState(p === "denied" ? "blocked" : p === "granted" && nativeRemindersEnabled() ? "on" : "off");
+  }
+  useEffect(() => { void load(); }, []);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    setMessage(null);
+    try { await fn(); } catch (e) { setMessage((e as Error).message); } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="settings-card" aria-label="Notifications">
+      <h2 className="section-title">Reminder notifications</h2>
+      <p>This phone schedules your task reminders itself, so they go off on time even with no signal. They update whenever GSD syncs.</p>
+      {state === "blocked" && <p className="notice">Notifications are blocked for GSD. Allow them in Android Settings, Apps, GSD, Notifications, then come back here.</p>}
+      {state === "off" && (
+        <button className="primary" disabled={busy} onClick={() => void run(async () => {
+          if (await enableNativeReminders()) { setState("on"); await sendTestNotification(); setMessage("Done. A test notification is on its way."); }
+          else await load();
+        })}>Turn on notifications</button>
+      )}
+      {state === "on" && (
+        <div className="settings-actions">
+          <span className="settings-on">✓ On for this phone</span>
+          <button className="link-btn" disabled={busy} onClick={() => void run(async () => { await sendTestNotification(); setMessage("Sent. It should appear in a few seconds."); })}>Send a test</button>
+          <button className="link-btn" disabled={busy} onClick={() => void run(async () => { await disableNativeReminders(); setState("off"); })}>Turn off</button>
+        </div>
+      )}
+      {message && <p role="status">{message}</p>}
+    </div>
+  );
+}
+
 /** Turn reminder notifications on or off for this device. */
 export function Notifications() {
+  return isNative ? <NativeNotifications /> : <WebNotifications />;
+}
+
+function WebNotifications() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
