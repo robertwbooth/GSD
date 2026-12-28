@@ -141,3 +141,37 @@ export function repeatCompletions(tasks: Task[]): Task[] {
     .filter((t) => !t.deleted && t.status !== "open" && (t.repeat || repeating.has(key(t))))
     .sort((a, b) => Date.parse(b.completedAt ?? "0") - Date.parse(a.completedAt ?? "0"));
 }
+
+/** How many of a task's direct subtasks are done, for the "2/5" count on its row. */
+export function subtaskProgress(tasks: Task[], id: string): { done: number; total: number } {
+  let done = 0;
+  let total = 0;
+  for (const t of tasks) {
+    if (t.parentId !== id || t.deleted) continue;
+    total++;
+    if (t.status !== "open") done++;
+  }
+  return { done, total };
+}
+
+/**
+ * Move one item to another position in an ordered list (by sortOrder) and return the new
+ * sortOrder of every item whose order changed. `to` is the index the item ends up at.
+ */
+export function reorder<T extends { id: string; sortOrder: number }>(items: T[], id: string, to: number): Map<string, number> {
+  const ordered = [...items].sort((a, b) => a.sortOrder - b.sortOrder);
+  const from = ordered.findIndex((i) => i.id === id);
+  const changes = new Map<string, number>();
+  if (from < 0) return changes;
+  const target = Math.max(0, Math.min(ordered.length - 1, to));
+  if (target === from) return changes;
+  const [moved] = ordered.splice(from, 1);
+  ordered.splice(target, 0, moved!);
+  // Renumber in steps so later inserts (which use Date.now()) still land at the end.
+  const base = Math.min(...items.map((i) => i.sortOrder));
+  ordered.forEach((item, i) => {
+    const next = base + i;
+    if (item.sortOrder !== next) changes.set(item.id, next);
+  });
+  return changes;
+}

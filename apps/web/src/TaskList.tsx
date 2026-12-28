@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
   dueLabel,
+  subtaskProgress,
   groupByDate,
   INBOX_ID,
   listTasks,
@@ -275,6 +276,7 @@ export function TaskRow({
   const listName = allLists().find((l) => l.id === task.listId)?.name;
   const overdue = task.status === "open" && task.dueDate && (task.allDay ? startOfDay(new Date(task.dueDate)) < startOfDay(new Date()) : new Date(task.dueDate) < new Date());
   const doneChecks = task.checklist.filter((c) => c.done).length;
+  const subs = subtaskProgress(allTasks(), task.id);
 
   return (
     <>
@@ -310,6 +312,12 @@ export function TaskRow({
         )}
         <span className="task-title">{task.title || <span className="muted">Untitled</span>}</span>
         <span className="task-meta">
+          {subs.total > 0 && (
+            <span className="muted sub-count" aria-label={`${subs.done} of ${subs.total} subtasks done`} title="Subtasks done">
+              <span className="sub-ring" style={{ ["--p" as string]: `${Math.round((subs.done / subs.total) * 100)}%` }} />
+              {subs.done}/{subs.total}
+            </span>
+          )}
           {task.checklist.length > 0 && <span className="muted">☑ {doneChecks}/{task.checklist.length}</span>}
           {task.tags.map((t) => <span key={t} className="tag">#{t}</span>)}
           {task.repeat && <span title="Repeats" aria-label="Repeats">🔁</span>}

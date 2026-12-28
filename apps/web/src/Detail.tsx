@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { describeRepeat, descendants, INBOX_ID, newId, PRIORITY_LABEL, repeatHistory, type Priority, type Repeat, type Task } from "@gsd/core";
-import { addSubtask, allLists, allTasks, deleteTask, moveTask, restoreTask, setWontDo, toggleComplete, updateTask } from "./actions";
+import { describeRepeat, INBOX_ID, newId, PRIORITY_LABEL, repeatHistory, type Priority, type Repeat, type Task } from "@gsd/core";
+import { allLists, allTasks, deleteTask, moveTask, restoreTask, setWontDo, toggleComplete, updateTask } from "./actions";
 import { get } from "./store";
-import { TaskRow } from "./TaskList";
+import { Subtasks } from "./Subtasks";
 
 /** Text input that saves after a pause and on blur, so typing doesn't flood the sync log. */
 function useDraft(value: string, commit: (v: string) => void, delay = 600) {
@@ -94,10 +94,6 @@ function DetailInner({ task, onClose, onSelect }: { task: Task; onClose: () => v
   const subtasks = all.filter((t) => t.parentId === task.id && !t.deleted).sort((a, b) => a.sortOrder - b.sortOrder);
   const history = task.repeat ? repeatHistory(task, all) : [];
   const parent = task.parentId ? all.find((t) => t.id === task.parentId) : undefined;
-  const subtree = new Map<string, Task[]>();
-  for (const t of [task, ...descendants(all, task.id)]) {
-    subtree.set(t.id, all.filter((c) => c.parentId === t.id && !c.deleted).sort((a, b) => a.sortOrder - b.sortOrder));
-  }
 
   function setDate(date: string, time: string) {
     if (!date) { updateTask(task.id, { dueDate: null, allDay: true, repeat: null }); return; }
@@ -255,13 +251,7 @@ function DetailInner({ task, onClose, onSelect }: { task: Task; onClose: () => v
         </form>
       </div>
 
-      <div className="subtasks">
-        <h2>Subtasks</h2>
-        {subtasks.map((s) => (
-          <TaskRow key={s.id} task={s} selected={false} onSelect={onSelect} childMap={subtree} />
-        ))}
-        <SubtaskAdd parent={task} />
-      </div>
+      <Subtasks task={task} subtasks={subtasks} onSelect={onSelect} />
 
       {history.length > 0 && <RepeatHistory history={history} onSelect={onSelect} />}
 
@@ -281,15 +271,6 @@ function DetailInner({ task, onClose, onSelect }: { task: Task; onClose: () => v
         )}
       </footer>
     </aside>
-  );
-}
-
-function SubtaskAdd({ parent }: { parent: Task }) {
-  const [text, setText] = useState("");
-  return (
-    <form className="quick-add sub" onSubmit={(e) => { e.preventDefault(); if (addSubtask(parent, text)) setText(""); }}>
-      <input placeholder="Add subtask" aria-label="Add subtask" value={text} onChange={(e) => setText(e.target.value)} />
-    </form>
   );
 }
 

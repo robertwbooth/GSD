@@ -191,6 +191,27 @@ a { color: var(--accent); }
 .check-item .done-text { color: var(--muted); text-decoration: line-through; }
 .check-plus { width: 13px; text-align: center; color: var(--muted); }
 .subtasks h2, .section-title { font-size: 13px; color: var(--muted); font-weight: 600; margin: 8px 0 4px; }
+.subtasks h2 { display: flex; align-items: center; gap: 8px; }
+.sub-count { display: inline-flex; align-items: center; gap: 4px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.sub-ring { width: 11px; height: 11px; border-radius: 50%; flex: none; background: conic-gradient(var(--accent) var(--p, 0%), var(--border) 0); -webkit-mask: radial-gradient(circle, transparent 2.5px, #000 3px); mask: radial-gradient(circle, transparent 2.5px, #000 3px); }
+.sub-list { display: flex; flex-direction: column; }
+.sub-item { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 6px; min-height: 32px; }
+.sub-item:hover { background: color-mix(in srgb, var(--muted) 10%, transparent); }
+.sub-item.dragging { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); }
+.sub-item.done .sub-title { color: var(--muted); text-decoration: line-through; }
+.drag-handle { border: 0; background: none; color: var(--muted); cursor: grab; padding: 2px; font-size: 11px; letter-spacing: -2px; opacity: 0; touch-action: none; user-select: none; }
+.sub-item:hover .drag-handle, .drag-handle:focus-visible, .sub-item.dragging .drag-handle { opacity: 1; }
+.sub-item.dragging .drag-handle { cursor: grabbing; }
+@media (hover: none) { .drag-handle { opacity: 0.6; padding: 6px 4px; } }
+.sub-title { flex: 1; min-width: 0; border: 0; outline: none; background: none; padding: 4px 0; font: inherit; color: inherit; }
+.sub-kids { font-size: 12px; }
+.sub-date { position: relative; font-size: 12px; color: var(--muted); white-space: nowrap; padding: 2px 4px; border-radius: 4px; }
+.sub-date.due { color: var(--accent); }
+.sub-date.overdue { color: var(--danger); }
+.sub-item:not(:hover):not(:focus-within) .sub-date:not(.due):not(.overdue) { opacity: 0; }
+.sub-date input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.sub-open { color: var(--muted); }
+@media (hover: none) { .sub-item .sub-date { opacity: 1 !important; } }
 .detail-footer { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--border); padding-top: 10px; margin-top: auto; }
 
 /* Feedback */
