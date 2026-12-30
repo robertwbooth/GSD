@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { completeTask, createTask, descendants, repeatCompletions, repeatHistory } from "../src/tasks.js";
+import { completeTask, createTask, descendants, reorder, repeatCompletions, repeatHistory, subtaskProgress } from "../src/tasks.js";
 import { describeRepeat, nextOccurrence } from "../src/repeat.js";
 
 const now = new Date(2026, 10, 25, 9, 0);
@@ -107,5 +107,30 @@ describe("descendants", () => {
     const c = createTask({ title: "c", parentId: b.id });
     const d = createTask({ title: "d" });
     expect(descendants([a, b, c, d], a.id).map((t) => t.title).sort()).toEqual(["b", "c"]);
+  });
+});
+
+describe("subtasks", () => {
+  const parent = createTask({ title: "Trip" }, now);
+  const kids = ["Book ferry", "Pack bags", "Charge camera"].map((title, i) => createTask({ title, parentId: parent.id, sortOrder: 100 + i * 10 }, now));
+
+  it("counts done direct subtasks and skips deleted ones", () => {
+    const tasks = [parent, { ...kids[0]!, status: "completed" as const }, kids[1]!, { ...kids[2]!, deleted: true }];
+    expect(subtaskProgress(tasks, parent.id)).toEqual({ done: 1, total: 2 });
+    expect(subtaskProgress(tasks, kids[1]!.id)).toEqual({ done: 0, total: 0 });
+  });
+
+  it("moves an item and renumbers only what changed", () => {
+    const changes = reorder(kids, kids[2]!.id, 0);
+    const order = [...kids].map((k) => ({ ...k, sortOrder: changes.get(k.id) ?? k.sortOrder })).sort((a, b) => a.sortOrder - b.sortOrder);
+    expect(order.map((k) => k.title)).toEqual(["Charge camera", "Book ferry", "Pack bags"]);
+    expect(reorder(kids, kids[1]!.id, 1).size).toBe(0);
+    expect(reorder(kids, "missing", 0).size).toBe(0);
+  });
+
+  it("clamps a move past the end", () => {
+    const changes = reorder(kids, kids[0]!.id, 99);
+    const order = [...kids].map((k) => ({ ...k, sortOrder: changes.get(k.id) ?? k.sortOrder })).sort((a, b) => a.sortOrder - b.sortOrder);
+    expect(order.map((k) => k.title)).toEqual(["Pack bags", "Charge camera", "Book ferry"]);
   });
 });
