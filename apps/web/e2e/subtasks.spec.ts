@@ -48,7 +48,8 @@ test("subtasks tick, rename, take a date, reorder and show progress", async ({ p
   await page.keyboard.press("ArrowUp");
   await expect.poll(titles).toEqual(["Lantern", "Stove", "Tent and pegs"]);
 
-  // The order sticks after a reload.
+  // The order sticks after a reload, once the edits are stored on the device.
+  await page.evaluate(() => (window as unknown as { gsdFlush: () => Promise<void> }).gsdFlush());
   await page.reload();
   await row(page, name).first().click();
   await expect.poll(titles).toEqual(["Lantern", "Stove", "Tent and pegs"]);

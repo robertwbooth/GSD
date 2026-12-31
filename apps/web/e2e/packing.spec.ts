@@ -57,7 +57,11 @@ test("import a Notion packing list, pack it, and reuse it for a new trip", async
   await expect(page.getByTestId("pack-check-row")).toHaveCount(5);
   await page.getByRole("button", { name: "Hide packed" }).click();
 
-  // A second device sees the same list after syncing.
+  // A second device sees the same list after syncing. Wait for this device to push its
+  // last edits first: changes are sent after a short pause, so a fast second sign-in can
+  // otherwise load the list before they reach the server.
+  await page.getByRole("button", { name: /Synced|Waiting to sync/ }).click();
+  await expect(page.getByRole("button", { name: "Synced" })).toBeVisible();
   const other = await ctx.browser()!.newContext({ timezoneId: "America/Vancouver" });
   const p2 = await other.newPage();
   await signIn(p2);
